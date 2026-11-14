@@ -57,6 +57,11 @@ export async function entrarGoogle() {
   return s.auth.signInWithPopup(s.autenticacao, new s.auth.GoogleAuthProvider());
 }
 
+export async function redefinirSenha(email) {
+  const s = await obterServico();
+  return s.auth.sendPasswordResetEmail(s.autenticacao, email);
+}
+
 export async function sair() {
   const s = await obterServico();
   return s.auth.signOut(s.autenticacao);

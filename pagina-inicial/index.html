@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Acesse o simulador Arandua e descubra como transformar ideias em projetos incríveis.">
+  <title>Arandua — Conhecimento é poder</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@300;500;700;800&amp;family=Grape+Nuts&amp;family=Jaldi:wght@700&amp;display=swap">
+  <link rel="stylesheet" href="globals.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="frame">
+    <section class="apresentacao" aria-labelledby="page-title">
+      <img class="imagemgerada" src="img/logo.png" alt="Logotipo Arandua">
+      <h1 class="text-wrapper" id="page-title">Conhecimento é poder,</h1>
+      <p class="e-tamb-m-pode-ser">e também pode ser bem divertido!!</p>
+      <a class="rectangle" href="../eletronica/simulador.html">
+        <img class="img" src="img/arara.png" alt="">
+        <span class="text-wrapper-2">ABRIR O SIMULADOR</span>
+      </a>
+      <p class="acesse-o-simulador-e">
+        Acesse o simulador e veja que não é preciso magia para<br>
+        dar vida às suas ideias, só é preciso entender como chegar lá!
+      </p>
+      <p class="div">Experimente, descubra e crie você mesmo projetos incríveis!</p>
+      <p class="todo-esse-projeto">
+        <span class="text-wrapper-11">* Todo esse projeto foi idealizado e criado por </span><span class="text-wrapper-13">Giovanna, Guilherme, Júlia, Lucas, Mariana, Rodrigo e Samuel.</span><br>
+        <span class="text-wrapper-11">* Com agradecimentos especiais à professora </span><span class="text-wrapper-13">Inês Brosso </span><span class="text-wrapper-11">e o professor </span><span class="text-wrapper-13">...</span>
+      </p>
+    </section>
+    <section class="rectangle-2" aria-labelledby="login-title">
+      <p class="entre-na-sua-conta-e" id="login-title">
+        <span class="span">Entre na sua conta</span><span class="text-wrapper-5"> e salve seu progresso!!!</span>
+      </p>
+      <form id="login-form">
+        <label class="text-wrapper-3" for="email">E-mail:</label>
+        <input class="rectangle-3" id="email" name="email" type="email" autocomplete="email" placeholder="..." required>
+        <label class="text-wrapper-6" for="password">Senha:</label>
+        <input class="rectangle-4" id="password" name="password" type="password" autocomplete="current-password" placeholder="..." required minlength="6">
+        <button class="rectangle-6" type="submit" disabled><span class="text-wrapper-9">ENTRAR</span></button>
+        <button class="rectangle-5" id="criar-conta" type="button" disabled><span class="text-wrapper-10">CRIAR CONTA</span></button>
+        <button class="rectangle-7" id="entrar-google" type="button" disabled>
+          <img class="image" src="img/google.png" alt="">
+          <span class="entrar-com-conta">Entrar com<br>conta Google</span>
+        </button>
+        <p class="esqueceu-a-senha">
+          <span class="text-wrapper-11">Esqueceu a senha? </span><button class="text-wrapper-12" id="redefinir-senha" type="button" disabled>Clique aqui para trocar!</button>
+        </p>
+      </form>
+      <div class="conta-conectada" id="conta-conectada" hidden>
+        <p id="conta-identidade"></p>
+        <button id="sair-conta" type="button">Sair da conta</button>
+      </div>
+      <p class="conta-mensagem" id="conta-mensagem" role="status" aria-live="polite">Carregando conta...</p>
+    </section>
+  </main>
+  <script type="module" src="acesso.js"></script>
+</body>
+</html>

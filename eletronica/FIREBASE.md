@@ -91,6 +91,10 @@ lançamento público. As cotas, cobrança e retenção de dados dependem das
 configurações do seu projeto. O histórico de versões cresce a cada publicação;
 planeje uma política de retenção e backups para produção.
 
+A página alternativa em `../pagina-inicial/` usa os módulos e o simulador desta
+pasta. Para acessá-la, sirva ambas as pastas a partir da raiz do repositório;
+publicar apenas `eletronica/` não inclui essa página.
+
 As regras deste repositório precisam ser publicadas no **mesmo banco** usado
 pelo aplicativo. Alterações apenas no arquivo local não atualizam regras já
 implantadas. Teste com contas separadas de administrador e usuário antes do
