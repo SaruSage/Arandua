@@ -11,6 +11,16 @@ export function firebaseConfigurado() {
     && firebaseConfig?.projectId && firebaseConfig?.appId);
 }
 
+export function mensagemErroAutenticacao(erro) {
+  if (erro?.code === 'auth/email-already-in-use') {
+    return 'Este e-mail já está cadastrado. Volte para o login para entrar; se esqueceu a senha, use “Esqueceu a senha?” para redefini-la.';
+  }
+  if (erro?.code === 'auth/unauthorized-domain') {
+    return 'Domínio não autorizado. Adicione o domínio deste site em Firebase Authentication > Settings > Authorized domains.';
+  }
+  return `Não foi possível concluir a operação: ${erro?.message || String(erro)}`;
+}
+
 export async function iniciarNuvem() {
   if (!firebaseConfigurado()) return null;
   if (!inicializacao) {
@@ -47,9 +57,49 @@ export async function entrarEmail(email, senha) {
   return s.auth.signInWithEmailAndPassword(s.autenticacao, email, senha);
 }
 
-export async function criarConta(email, senha) {
+function validarApelido(apelido) {
+  const valor = apelido.trim();
+  if (!valor || valor.length > 100) throw new Error('Escolha um apelido de até 100 caracteres.');
+  return valor;
+}
+
+export async function apelidoPendente(usuario) {
+  if (!usuario) return false;
   const s = await obterServico();
-  return s.auth.createUserWithEmailAndPassword(s.autenticacao, email, senha);
+  const referencia = s.db.doc(s.banco, 'usuarios', usuario.uid);
+  const perfil = await s.db.getDoc(referencia);
+  if (perfil.exists()) {
+    const apelido = perfil.data().apelido;
+    return typeof apelido !== 'string' || !apelido.trim();
+  }
+  const contaGoogle = usuario.providerData.some((provedor) => provedor.providerId === 'google.com');
+  const apelidoAntigo = !contaGoogle && typeof usuario.displayName === 'string'
+    ? usuario.displayName.trim()
+    : '';
+  if (!apelidoAntigo) return true;
+  await s.db.setDoc(referencia, {
+    apelido: validarApelido(apelidoAntigo),
+    atualizadoEm: s.db.serverTimestamp(),
+  });
+  return false;
+}
+
+export async function salvarApelido(apelido) {
+  const valor = validarApelido(apelido);
+  const s = await obterServico();
+  const usuario = exigirUsuario(s);
+  await s.db.setDoc(s.db.doc(s.banco, 'usuarios', usuario.uid), {
+    apelido: valor,
+    atualizadoEm: s.db.serverTimestamp(),
+  });
+}
+
+export async function criarConta(email, senha, apelido) {
+  const valor = validarApelido(apelido);
+  const s = await obterServico();
+  const credencial = await s.auth.createUserWithEmailAndPassword(s.autenticacao, email, senha);
+  await salvarApelido(valor);
+  return credencial;
 }
 
 export async function entrarGoogle() {

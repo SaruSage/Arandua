@@ -1421,6 +1421,7 @@ html, body {
 .landing-conta h2, .nuvem-dialogo h2 { margin-bottom: 18px; font-size: 20px; }
 .conta-form, .projeto-salvar { display: grid; gap: 12px; }
 .conta-form label, .projeto-salvar label { display: grid; gap: 5px; font-size: 13px; }
+.conta-form [hidden] { display: none; }
 .conta-form input, .projeto-salvar input {
  width: 100%;
  padding: 10px;

@@ -15,10 +15,17 @@
       <img class="imagemgerada" src="img/logo.png" alt="Logotipo Arandua">
       <h1 class="text-wrapper" id="page-title">Conhecimento é poder,</h1>
       <p class="e-tamb-m-pode-ser">e também pode ser bem divertido!!</p>
-      <a class="rectangle" href="../eletronica/simulador.html">
-        <img class="img" src="img/arara.png" alt="">
-        <span class="text-wrapper-2">ABRIR O SIMULADOR</span>
-      </a>
+      <div class="acoes">
+        <div class="faixa-conectada" aria-hidden="true"></div>
+        <a class="rectangle" href="../eletronica/simulador.html">
+          <img class="img" src="img/arara.png" alt="">
+          <span class="text-wrapper-2">ABRIR O<br>SIMULADOR</span>
+        </a>
+        <a class="rectangle" href="../plataforma/index.html">
+          <img class="img livro" src="img/livro.png" alt="">
+          <span class="text-wrapper-2">PLATAFORMA<br>COMPLETA</span>
+        </a>
+      </div>
       <p class="acesse-o-simulador-e">
         Acesse o simulador e veja que não é preciso magia para<br>
         dar vida às suas ideias, só é preciso entender como chegar lá!
@@ -34,12 +41,22 @@
         <span class="span">Entre na sua conta</span><span class="text-wrapper-5"> e salve seu progresso!!!</span>
       </p>
       <form id="login-form">
+        <div class="campo-apelido" id="campo-apelido" hidden>
+          <label for="apelido">Apelido:</label>
+          <input id="apelido" name="apelido" type="text" autocomplete="nickname" maxlength="100">
+        </div>
         <label class="text-wrapper-3" for="email">E-mail:</label>
         <input class="rectangle-3" id="email" name="email" type="email" autocomplete="email" placeholder="..." required>
         <label class="text-wrapper-6" for="password">Senha:</label>
         <input class="rectangle-4" id="password" name="password" type="password" autocomplete="current-password" placeholder="..." required minlength="6">
-        <button class="rectangle-6" type="submit" disabled><span class="text-wrapper-9">ENTRAR</span></button>
-        <button class="rectangle-5" id="criar-conta" type="button" disabled><span class="text-wrapper-10">CRIAR CONTA</span></button>
+        <button class="rectangle-6" id="entrar-conta" type="submit" disabled>
+          <span class="text-wrapper-9 login-label">ENTRAR</span>
+          <span class="mensagem-conectada" aria-hidden="true">ACESSE E SE DIVIRTA!</span>
+        </button>
+        <button class="rectangle-5" id="criar-conta" type="button" disabled>
+          <span class="text-wrapper-10">CRIAR CONTA</span>
+          <span class="texto-deslogar" aria-hidden="true">Deslogar</span>
+        </button>
         <button class="rectangle-7" id="entrar-google" type="button" disabled>
           <img class="image" src="img/google.png" alt="">
           <span class="entrar-com-conta">Entrar com<br>conta Google</span>
@@ -47,11 +64,19 @@
         <p class="esqueceu-a-senha">
           <span class="text-wrapper-11">Esqueceu a senha? </span><button class="text-wrapper-12" id="redefinir-senha" type="button" disabled>Clique aqui para trocar!</button>
         </p>
+        <button class="cancelar-cadastro" id="cancelar-cadastro" type="button" hidden>Voltar para o login</button>
       </form>
       <div class="conta-conectada" id="conta-conectada" hidden>
-        <p id="conta-identidade"></p>
-        <button id="sair-conta" type="button">Sair da conta</button>
+        <p>Seja bem vindo!!!</p>
       </div>
+      <div class="destino-deslogar" id="destino-deslogar" aria-hidden="true"></div>
+      <form class="escolher-apelido" id="escolher-apelido" hidden>
+        <p>Escolha seu apelido para concluir o cadastro.</p>
+        <label for="novo-apelido">Apelido:</label>
+        <input id="novo-apelido" type="text" autocomplete="nickname" maxlength="100" required>
+        <button type="submit">Salvar apelido</button>
+        <button id="cancelar-apelido" type="button">Deslogar</button>
+      </form>
       <p class="conta-mensagem" id="conta-mensagem" role="status" aria-live="polite">Carregando conta...</p>
     </section>
   </main>
