@@ -27,6 +27,7 @@ import {
   MARGEM_FUROS_BARRAMENTO,
   RAIO_CONEXAO_REALISTA,
 } from './visual.js';
+import { desenharMEDIDOR } from './medidor.js';
 
 export { definirProgressoEstiloRealista, obterProgressoEstiloRealista };
 
@@ -1750,6 +1751,54 @@ export function desenharNO(ctx, comp, x, y, w, h) {
   ctx.restore();
 }
 
+/* ===== FLIP-FLOPS ===== */
+
+const ROTULOS_FLIPFLOP = { FF_D: 'D', FF_T: 'T', FF_JK: 'JK', FF_SR: 'SR' };
+
+export function desenharFlipFlop(ctx, comp, x, y, w, h) {
+  preparar(ctx);
+  const cy = y + h / 2;
+
+  // Corpo retangular
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  // Triângulo de clock na entrada CLK (dentro do corpo)
+  ctx.beginPath();
+  ctx.moveTo(x, cy - 7);
+  ctx.lineTo(x + 10, cy);
+  ctx.lineTo(x, cy + 7);
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Borda de descida: pequena seta para baixo ao lado do triângulo
+  if (comp.propriedades?.borda === 'Descida') {
+    ctx.beginPath();
+    ctx.arc(x + 17, cy, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = CORES.preenchimento;
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  // Tipo do flip-flop (D, T, JK, SR) e estado Q em tempo de simulação
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = CORES.texto;
+  ctx.font = '700 15px system-ui, sans-serif';
+  ctx.fillText(ROTULOS_FLIPFLOP[comp.tipo] || 'FF', x + w / 2, cy - 12);
+
+  const q = comp.estado?.q;
+  const temEstado = q === 0 || q === 1;
+  ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = temEstado ? (q === 1 ? CORES.primaria : CORES.tracoFino) : CORES.pinoIndefinido;
+  ctx.fillText(temEstado ? `Q=${q}` : 'Q=?', x + w / 2, cy + 12);
+  ctx.restore();
+}
+
 /* ===== MAPA ===== */
 
 export const DESENHADORES = {
@@ -1785,9 +1834,14 @@ export const DESENHADORES = {
   XOR: desenharXOR,
   XNOR: desenharXNOR,
   BUFFER: desenharBUFFER,
+  FF_D: desenharFlipFlop,
+  FF_T: desenharFlipFlop,
+  FF_JK: desenharFlipFlop,
+  FF_SR: desenharFlipFlop,
   DISPLAY_7SEG: desenharDISPLAY_7SEG,
   AMP_OP: desenharAMP_OP,
   CI_GENERICO: desenharCI_GENERICO,
+  MEDIDOR: desenharMEDIDOR,
 };
 
 function desenharPinosDoComponente(ctx, comp, dim, contextoVisual = {}) {
@@ -1967,8 +2021,8 @@ export function desenharComponente(ctx, comp, telaX, telaY, escala, contextoVisu
     ctx.restore();
   }
 
-  // O nó já desenha o próprio ponto (ele é o pino)
-  if (comp.tipo !== 'NO') {
+  // O nó já desenha o próprio ponto (ele é o pino); o medidor usa pontas soltas
+  if (comp.tipo !== 'NO' && comp.tipo !== 'MEDIDOR') {
     desenharPinosDoComponente(ctx, comp, dim, contextoVisual);
   }
 

@@ -24,6 +24,20 @@ let rotuloUltimo = null;
  * Cria um snapshot imutável do circuito.
  * Não guarda seleção, resultado de simulação nem view.
  */
+function clonarPropriedades(props = {}) {
+  const copia = { ...props };
+  if (props.pontaPreta && typeof props.pontaPreta === 'object') {
+    copia.pontaPreta = { x: props.pontaPreta.x, y: props.pontaPreta.y };
+  }
+  if (props.pontaVermelha && typeof props.pontaVermelha === 'object') {
+    copia.pontaVermelha = { x: props.pontaVermelha.x, y: props.pontaVermelha.y };
+  }
+  if (props.posicaoNome && typeof props.posicaoNome === 'object') {
+    copia.posicaoNome = { ...props.posicaoNome };
+  }
+  return copia;
+}
+
 function snapshot(circuito) {
   return {
     componentes: circuito.componentes.map((c) => ({
@@ -33,7 +47,7 @@ function snapshot(circuito) {
       y: c.y,
       rotacao: c.rotacao || 0,
       ...(c.nomeCustom ? { nomeCustom: c.nomeCustom } : {}),
-      propriedades: { ...c.propriedades },
+      propriedades: clonarPropriedades(c.propriedades),
     })),
     fios: circuito.fios.map((f) => ({
       id: f.id,
@@ -72,7 +86,7 @@ function reconstruir(snap, CATALOGO) {
       y: c.y,
       rotacao: c.rotacao || 0,
       ...(c.nomeCustom ? { nomeCustom: c.nomeCustom } : {}),
-      propriedades: { ...def.padrao, ...c.propriedades },
+      propriedades: clonarPropriedades({ ...def.padrao, ...c.propriedades }),
       pinos: obterPinosComponente(c.tipo, { ...def.padrao, ...c.propriedades }),
       dimensoes: obterDimensoesComponente(c.tipo, { ...def.padrao, ...c.propriedades }),
       estado: {},

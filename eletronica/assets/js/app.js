@@ -21,6 +21,18 @@ import { criarCanvas } from './canvas.js';
 import { configurarInteracao } from './selecao.js';
 import { configurarFios, removerFio } from './fios.js';
 import {
+  configurarMedidores,
+  montarCorpoOsciloscopio,
+  atualizarOsciloscopiosAbertos,
+  registrarAmostrasMedidores,
+  limparHistoricoOsciloscopio,
+  formatarTensao,
+  formatarCorrente,
+  formatarResistencia,
+  calcularLeituraMedidor,
+} from './medidor.js';
+import { montarCorpoAssistenteIA } from './assistente-ia.js';
+import {
   renderizarPainel as renderizarPainelNovo,
   montarPropriedadesComponente,
   montarPropriedadesFio,
@@ -107,14 +119,18 @@ const estado = {
     renderizarPopups(forcar);
   },
   removerComponentePorId(compId) {
-    if (estado.simulando) {
+    const compAlvo = estado.circuito.componentes.find((c) => c.id === compId);
+    if (estado.simulando && compAlvo?.tipo !== 'MEDIDOR') {
       pararSimulacao();
     }
     removerComponente(estado.circuito, compId);
+    limparHistoricoOsciloscopio(compId);
     const chave = `comp:${compId}`;
+    const chaveOsc = `osciloscopio:${compId}`;
     delete estado.popups[chave];
+    delete estado.popups[chaveOsc];
     delete estado.popups[compId];
-    if (estado.popupAtivo === chave || estado.popupAtivo === compId) {
+    if (estado.popupAtivo === chave || estado.popupAtivo === chaveOsc || estado.popupAtivo === compId) {
       estado.popupAtivo = null;
     }
     estado.selecionados = estado.selecionados.filter((id) => id !== compId);
@@ -150,7 +166,7 @@ const estado = {
     renderizarPopups(true);
   },
   adicionar(tipo, x, y) {
-    if (estado.simulando) {
+    if (estado.simulando && tipo !== 'MEDIDOR') {
       pararSimulacao();
     }
     for (const id of estado.selecionados) {
@@ -168,6 +184,10 @@ const estado = {
       areas[0].membros.push(novoComp.id);
     }
 
+    if (tipo === 'MEDIDOR' && estado.simulando) {
+      iniciarTimerMedidores();
+    }
+
     registrar(estado.circuito, 'adicionar', true);
     estado.selecionados = [novoComp.id];
     estado.grupoSelecionadoId = null;
@@ -175,15 +195,22 @@ const estado = {
     renderizarTudo();
   },
   removerSelecionados() {
-    if (estado.simulando) {
+    const apenasMedidores = estado.selecionados.every((id) => {
+      const c = estado.circuito.componentes.find((item) => item.id === id);
+      return c?.tipo === 'MEDIDOR';
+    });
+    if (estado.simulando && !apenasMedidores) {
       pararSimulacao();
     }
     for (const id of estado.selecionados) {
       removerComponente(estado.circuito, id);
+      limparHistoricoOsciloscopio(id);
       const chave = `comp:${id}`;
+      const chaveOsc = `osciloscopio:${id}`;
       delete estado.popups[chave];
+      delete estado.popups[chaveOsc];
       delete estado.popups[id];
-      if (estado.popupAtivo === chave || estado.popupAtivo === id) {
+      if (estado.popupAtivo === chave || estado.popupAtivo === chaveOsc || estado.popupAtivo === id) {
         estado.popupAtivo = null;
       }
     }
@@ -208,13 +235,85 @@ let autenticacaoSequencia = 0;
 let elPainel = null;
 let areaTransferencia = null;
 let timerDanoCapacitor = null;
+let timerMedidores = null;
+let timerSimulacaoAC = null;
+let tempoSimulacaoAC = 0;
+
+function obterPassoTempoAC() {
+  const fontesAC = estado.circuito.componentes.filter((comp) => comp.tipo === 'FONTE_AC');
+  if (fontesAC.length === 0) return null;
+  const fMax = Math.max(
+    ...fontesAC.map((c) => {
+      const f = Number(c.propriedades?.frequencia);
+      return Number.isFinite(f) && f > 0 ? f : 60;
+    }),
+    0.1
+  );
+  const intervaloMs = 40;
+  const fps = 1000 / intervaloMs;
+  const dtSim = fMax <= 1.5
+    ? intervaloMs / 1000
+    : 0.65 / (fMax * fps);
+  return { dtSim, intervaloMs };
+}
+
+function iniciarTimerSimulacaoAC() {
+  if (timerSimulacaoAC !== null) return;
+  const passoInicial = obterPassoTempoAC();
+  if (!passoInicial) return;
+
+  timerSimulacaoAC = setInterval(() => {
+    if (!estado.simulando) {
+      clearInterval(timerSimulacaoAC);
+      timerSimulacaoAC = null;
+      return;
+    }
+    const passo = obterPassoTempoAC();
+    if (!passo) {
+      clearInterval(timerSimulacaoAC);
+      timerSimulacaoAC = null;
+      return;
+    }
+    tempoSimulacaoAC += passo.dtSim;
+    recalcular({ tempo: tempoSimulacaoAC, dt: passo.dtSim });
+  }, passoInicial.intervaloMs);
+}
+
+function iniciarTimerMedidores() {
+  if (timerMedidores !== null) return;
+  if (!estado.circuito.componentes.some((comp) => comp.tipo === 'MEDIDOR')) return;
+  timerMedidores = setInterval(() => {
+    if (!estado.simulando) {
+      clearInterval(timerMedidores);
+      timerMedidores = null;
+      return;
+    }
+    if (!estado.circuito.componentes.some((comp) => comp.tipo === 'MEDIDOR')) {
+      clearInterval(timerMedidores);
+      timerMedidores = null;
+      return;
+    }
+    if (timerSimulacaoAC !== null) return;
+    registrarAmostrasMedidores(estado.circuito, estado.resultado, estado.simulando);
+    atualizarOsciloscopiosAbertos(estado);
+  }, 120);
+}
 
 function pararSimulacao() {
   estado.simulando = false;
   estado.resultado = null;
+  tempoSimulacaoAC = 0;
   if (timerDanoCapacitor !== null) {
     clearInterval(timerDanoCapacitor);
     timerDanoCapacitor = null;
+  }
+  if (timerMedidores !== null) {
+    clearInterval(timerMedidores);
+    timerMedidores = null;
+  }
+  if (timerSimulacaoAC !== null) {
+    clearInterval(timerSimulacaoAC);
+    timerSimulacaoAC = null;
   }
 
   // Limpa o estado de todos os componentes
@@ -256,6 +355,7 @@ function limparResultados() {
 
 function iniciarSimulacao() {
   estado.simulando = true;
+  tempoSimulacaoAC = 0;
 
   const btn = document.getElementById('btn-simular');
   if (btn) {
@@ -264,12 +364,15 @@ function iniciarSimulacao() {
   }
 
   mostrarAvisoSimulando();
-  recalcular();
-  if (estado.circuito.componentes.some((comp) => comp.tipo === 'CAPACITOR')) {
+  const passoAC = obterPassoTempoAC();
+  recalcular(passoAC ? { tempo: 0, dt: passoAC.dtSim } : undefined);
+  iniciarTimerSimulacaoAC();
+  if (!passoAC && estado.circuito.componentes.some((comp) => comp.tipo === 'CAPACITOR')) {
     timerDanoCapacitor = setInterval(() => {
       if (estado.simulando) recalcular();
     }, 250);
   }
+  iniciarTimerMedidores();
   renderizarPainel();
 }
 
@@ -285,7 +388,7 @@ function mostrarAvisoSimulando() {
   area.appendChild(aviso);
 }
 
-function recalcular() {
+function recalcular(opcoesSimulacao = null) {
   if (!estado.simulando) return;
 
   const statusCapacitorAnterior = new Map(
@@ -295,7 +398,11 @@ function recalcular() {
   );
   let statusCapacitorAlterado = false;
   try {
-    const resultado = simular(estado.circuito);
+    const passoAC = opcoesSimulacao || (() => {
+      const passo = obterPassoTempoAC();
+      return passo ? { tempo: tempoSimulacaoAC, dt: passo.dtSim } : undefined;
+    })();
+    const resultado = simular(estado.circuito, passoAC);
     estado.resultado = resultado;
 
     // Aplica o estado calculado em cada componente
@@ -337,6 +444,8 @@ function recalcular() {
     caixaAvisos.remove();
   }
 
+  registrarAmostrasMedidores(estado.circuito, estado.resultado, estado.simulando);
+
   canvas.render(
     estado.circuito,
     estado.selecionados,
@@ -346,6 +455,8 @@ function recalcular() {
     estado.selecaoRetangular,
     estado.grupoSelecionadoId
   );
+
+  atualizarOsciloscopiosAbertos(estado);
 
   if (estado.resultado?.queimouFusivel || statusCapacitorAlterado) {
     renderizarPainel(true);
@@ -521,15 +632,31 @@ function colarGrupo(mouse) {
     mapaIds.set(c.idOriginal, novoId);
     novosIds.push(novoId);
 
+    const propriedadesClonadas = { ...c.propriedades };
+    if (c.tipo === 'MEDIDOR') {
+      if (c.propriedades?.pontaPreta) {
+        propriedadesClonadas.pontaPreta = {
+          x: c.propriedades.pontaPreta.x + dx,
+          y: c.propriedades.pontaPreta.y + dy,
+        };
+      }
+      if (c.propriedades?.pontaVermelha) {
+        propriedadesClonadas.pontaVermelha = {
+          x: c.propriedades.pontaVermelha.x + dx,
+          y: c.propriedades.pontaVermelha.y + dy,
+        };
+      }
+    }
+
     estado.circuito.componentes.push({
       id: novoId,
       tipo: c.tipo,
       x: c.x + dx,
       y: c.y + dy,
       rotacao: c.rotacao,
-      propriedades: { ...c.propriedades },
-      pinos: obterPinosComponente(c.tipo, c.propriedades),
-      dimensoes: obterDimensoesComponente(c.tipo, c.propriedades),
+      propriedades: propriedadesClonadas,
+      pinos: obterPinosComponente(c.tipo, propriedadesClonadas),
+      dimensoes: obterDimensoesComponente(c.tipo, propriedadesClonadas),
       estado: {},
     });
   }
@@ -646,15 +773,31 @@ function colarComponentes(mouse) {
     mapaIds.set(c.idOriginal, novoId);
     novosIds.push(novoId);
 
+    const propriedadesClonadas = { ...c.propriedades };
+    if (c.tipo === 'MEDIDOR') {
+      if (c.propriedades?.pontaPreta) {
+        propriedadesClonadas.pontaPreta = {
+          x: c.propriedades.pontaPreta.x + DESLOCAMENTO,
+          y: c.propriedades.pontaPreta.y + DESLOCAMENTO,
+        };
+      }
+      if (c.propriedades?.pontaVermelha) {
+        propriedadesClonadas.pontaVermelha = {
+          x: c.propriedades.pontaVermelha.x + DESLOCAMENTO,
+          y: c.propriedades.pontaVermelha.y + DESLOCAMENTO,
+        };
+      }
+    }
+
     const novoComp = {
       id: novoId,
       tipo: c.tipo,
       x: c.x + DESLOCAMENTO,
       y: c.y + DESLOCAMENTO,
       rotacao: c.rotacao,
-      propriedades: { ...c.propriedades },
-      pinos: obterPinosComponente(c.tipo, c.propriedades),
-      dimensoes: obterDimensoesComponente(c.tipo, c.propriedades),
+      propriedades: propriedadesClonadas,
+      pinos: obterPinosComponente(c.tipo, propriedadesClonadas),
+      dimensoes: obterDimensoesComponente(c.tipo, propriedadesClonadas),
       estado: {},
     };
     estado.circuito.componentes.push(novoComp);
@@ -762,6 +905,12 @@ function montarInterface() {
               <circle class="icone-circulo-cheio" cx="15.5" cy="12" r="6.25"/>
             </svg>
           </button>
+          <button type="button" id="btn-assistente-ia" class="cabecalho-btn cabecalho-btn-ia" title="Tirar dúvidas sobre o projeto com IA">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+            <span>Assistente IA</span>
+          </button>
           <button type="button" id="btn-exemplos" class="cabecalho-btn cabecalho-btn-exemplos" title="Exemplos de Portas Lógicas e Somadores">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
@@ -860,6 +1009,7 @@ function montarInterface() {
   }
   inicializar(estado.circuito);
 
+  configurarMedidores(canvas, estado, renderizarTudo);
   const fios = configurarFios(canvas, estado, renderizarTudo);
   const grupos = configurarGrupos(canvas, estado, renderizarTudo);
   estado.fioSelecionadoId = null;
@@ -901,6 +1051,15 @@ function montarInterface() {
         canvas.iniciarContornoConstruir(resultado.componentes || obterComponentesSelecionados(estado));
       }
       abrirPopupEntidade('construir', 'modal');
+    });
+  }
+
+  const btnAssistenteIA = document.getElementById('btn-assistente-ia');
+  if (btnAssistenteIA) {
+    btnAssistenteIA.addEventListener('click', (e) => {
+      e.stopPropagation();
+      menuDropdown?.classList.add('oculto');
+      abrirPopupEntidade('assistente', 'ia');
     });
   }
 
@@ -1402,6 +1561,7 @@ function renderizarTudo() {
       estado.selecaoRetangular,
       estado.grupoSelecionadoId
     );
+    atualizarOsciloscopiosAbertos(estado);
   }
   renderizarPainel();
   agendarAutosave(estado);
@@ -1485,6 +1645,42 @@ function atualizarSecaoSimulacaoNoCorpo(corpo, comp) {
   const antigoAviso = corpo.querySelector('.painel-aviso');
   if (antigoAviso) antigoAviso.remove();
 
+  if (comp.tipo === 'MEDIDOR') {
+    const secao = document.createElement('div');
+    secao.className = 'painel-secao painel-secao-simulacao';
+    const titulo = document.createElement('h4');
+    titulo.textContent = 'Leitura direta';
+    secao.appendChild(titulo);
+
+    const leitura = calcularLeituraMedidor(
+      estado.circuito,
+      comp,
+      estado.resultado,
+      estado.simulando
+    );
+    for (const [rotulo, texto] of [
+      ['Tensão', formatarTensao(leitura.tensao)],
+      ['Corrente', formatarCorrente(leitura.corrente)],
+      ['Resistência', formatarResistencia(leitura.resistencia)],
+    ]) {
+      const p = document.createElement('p');
+      p.className = 'painel-resultado';
+      p.textContent = `${rotulo}: ${texto}`;
+      secao.appendChild(p);
+    }
+
+    const btnOsc = document.createElement('button');
+    btnOsc.type = 'button';
+    btnOsc.className = 'btn-abrir-osciloscopio';
+    btnOsc.textContent = 'Abrir osciloscópio';
+    btnOsc.addEventListener('click', () => {
+      abrirPopupEntidade('osciloscopio', comp.id);
+    });
+    secao.appendChild(btnOsc);
+    corpo.appendChild(secao);
+    return;
+  }
+
   if (estado.resultado) {
     const secao = document.createElement('div');
     secao.className = 'painel-secao painel-secao-simulacao';
@@ -1492,27 +1688,42 @@ function atualizarSecaoSimulacaoNoCorpo(corpo, comp) {
     titulo.textContent = 'Simulação';
     secao.appendChild(titulo);
 
-    const pino1 = comp.pinos[0];
-    const pino2 = comp.pinos[1];
-    const tensaoPino1 = tensaoEm(estado.resultado, comp.id, pino1?.id);
-    const tensao = comp.pinos.length === 2 && pino2
-      ? tensaoPino1 - tensaoEm(estado.resultado, comp.id, pino2.id)
-      : tensaoPino1;
-    const corrente = correnteEm(estado.resultado, comp.id);
+    if (CATALOGO[comp.tipo]?.modelo === 'flipflop') {
+      const q = comp.estado?.q ?? (comp.propriedades?.estadoInicial ? 1 : 0);
+      const qBar = comp.estado?.qBar ?? (1 - q);
+      const linhaQ = document.createElement('p');
+      linhaQ.className = 'painel-resultado';
+      linhaQ.textContent = `Saídas: Q = ${q} (${q ? 'ALTO' : 'BAIXO'}) · /Q = ${qBar}`;
+      secao.appendChild(linhaQ);
 
-    const linhaT = document.createElement('p');
-    linhaT.className = 'painel-resultado';
-    const rotuloTensao = comp.pinos.length === 2
-      ? 'Tensão entre terminais'
-      : `Tensão no pino ${pino1?.nome || pino1?.id || ''}`.trim();
-    linhaT.textContent = `${rotuloTensao}: ${tensao.toFixed(3)} V`;
-    secao.appendChild(linhaT);
+      const vClk = tensaoEm(estado.resultado, comp.id, 'clk');
+      const linhaClk = document.createElement('p');
+      linhaClk.className = 'painel-resultado';
+      linhaClk.textContent = `Clock (CLK): ${vClk.toFixed(2)} V`;
+      secao.appendChild(linhaClk);
+    } else {
+      const pino1 = comp.pinos[0];
+      const pino2 = comp.pinos[1];
+      const tensaoPino1 = tensaoEm(estado.resultado, comp.id, pino1?.id);
+      const tensao = comp.pinos.length === 2 && pino2
+        ? tensaoPino1 - tensaoEm(estado.resultado, comp.id, pino2.id)
+        : tensaoPino1;
+      const corrente = correnteEm(estado.resultado, comp.id);
 
-    const linhaI = document.createElement('p');
-    linhaI.className = 'painel-resultado';
-    const mA = corrente * 1000;
-    linhaI.textContent = `Corrente: ${Math.abs(mA) < 1 ? (corrente * 1e6).toFixed(1) + ' µA' : mA.toFixed(2) + ' mA'}`;
-    secao.appendChild(linhaI);
+      const linhaT = document.createElement('p');
+      linhaT.className = 'painel-resultado';
+      const rotuloTensao = comp.pinos.length === 2
+        ? 'Tensão entre terminais'
+        : `Tensão no pino ${pino1?.nome || pino1?.id || ''}`.trim();
+      linhaT.textContent = `${rotuloTensao}: ${tensao.toFixed(3)} V`;
+      secao.appendChild(linhaT);
+
+      const linhaI = document.createElement('p');
+      linhaI.className = 'painel-resultado';
+      const mA = corrente * 1000;
+      linhaI.textContent = `Corrente: ${Math.abs(mA) < 1 ? (corrente * 1e6).toFixed(1) + ' µA' : mA.toFixed(2) + ' mA'}`;
+      secao.appendChild(linhaI);
+    }
 
     corpo.appendChild(secao);
 
@@ -1534,6 +1745,9 @@ function obterEntidadePopup(tipo, id) {
   if (tipo === 'comandos') {
     return { id: 'comandos', nome: 'Lista de comandos' };
   }
+  if (tipo === 'assistente') {
+    return { id: 'ia', nome: 'Assistente Arandua' };
+  }
   if (tipo === 'construir') {
     return estado.resultadoConstruir || { id: 'construir', nome: 'Construir' };
   }
@@ -1541,6 +1755,9 @@ function obterEntidadePopup(tipo, id) {
     const comp = estado.circuito.componentes.find((c) => c.id === id);
     if (!comp) return null;
     return { id, comp, montagem: gerarMontagem(comp) };
+  }
+  if (tipo === 'osciloscopio') {
+    return estado.circuito.componentes.find((c) => c.id === id && c.tipo === 'MEDIDOR') || null;
   }
   if (tipo === 'comp') {
     return estado.circuito.componentes.find((c) => c.id === id) || null;
@@ -1565,8 +1782,14 @@ function escaparHtml(texto) {
 
 function obterTituloPopup(tipo, entidade) {
   if (tipo === 'comandos') return 'Lista de comandos';
+  if (tipo === 'assistente') return 'Assistente IA';
   if (tipo === 'construir') return 'Construir';
   if (tipo === 'montagem') return 'Montagem';
+  if (tipo === 'osciloscopio') {
+    return entidade.nomeCustom
+      ? `Osciloscópio — ${entidade.nomeCustom}`
+      : `Osciloscópio (${entidade.id})`;
+  }
   if (tipo === 'comp') {
     return entidade.nomeCustom
       ? `${entidade.nomeCustom} (${entidade.tipo})`
@@ -1580,6 +1803,8 @@ function obterTituloPopup(tipo, entidade) {
 function montarCorpoPopup(corpo, tipo, id) {
   if (tipo === 'comandos') {
     montarListaComandos(corpo);
+  } else if (tipo === 'assistente') {
+    montarCorpoAssistenteIA(corpo, estado);
   } else if (tipo === 'construir') {
     montarCorpoConstruir(
       corpo,
@@ -1616,6 +1841,9 @@ function montarCorpoPopup(corpo, tipo, id) {
         }
       );
     }
+  } else if (tipo === 'osciloscopio') {
+    const comp = estado.circuito.componentes.find((c) => c.id === id);
+    if (comp) montarCorpoOsciloscopio(corpo, comp, estado);
   } else if (tipo === 'comp') {
     const comp = estado.circuito.componentes.find((c) => c.id === id);
     if (comp) montarPropriedades(corpo, comp);
@@ -1683,7 +1911,7 @@ function calcularPosicaoPadrao(container) {
 }
 
 function abrirPopupEntidade(tipo, id) {
-  const chave = (tipo === 'comandos' || tipo === 'construir') ? tipo : `${tipo}:${id}`;
+  const chave = (tipo === 'comandos' || tipo === 'construir' || tipo === 'assistente') ? tipo : `${tipo}:${id}`;
 
   if (tipo === 'montagem') {
     const chaveMontagem = `montagem:${id}`;
@@ -1728,6 +1956,62 @@ function abrirPopupEntidade(tipo, id) {
       zIndex: ++estado.zIndexPopup,
     };
     estado.popupAtivo = chaveMontagem;
+    renderizarPopups(true);
+    return;
+  }
+
+  if (tipo === 'osciloscopio') {
+    const chaveOsc = `osciloscopio:${id}`;
+    if (estado.popups[chaveOsc]) {
+      estado.zIndexPopup += 1;
+      estado.popups[chaveOsc].zIndex = estado.zIndexPopup;
+      estado.popups[chaveOsc].minimizado = false;
+      estado.popupAtivo = chaveOsc;
+      renderizarPopups(true);
+      return;
+    }
+    const container = document.getElementById('popups-container');
+    const largura = container ? container.clientWidth : 800;
+    const LARGURA_OSC = 480;
+    const MARGEM = 16;
+    const existentes = Object.keys(estado.popups).filter((k) => k.startsWith('osciloscopio:')).length;
+    const x = Math.max(MARGEM, Math.min(largura - LARGURA_OSC - MARGEM, largura - LARGURA_OSC - MARGEM - existentes * 28));
+    const y = MARGEM + existentes * 28;
+    estado.popups[chaveOsc] = {
+      fixado: true,
+      minimizado: false,
+      semAlfinete: false,
+      x,
+      y,
+      zIndex: ++estado.zIndexPopup,
+    };
+    estado.popupAtivo = chaveOsc;
+    renderizarPopups(true);
+    return;
+  }
+
+  if (tipo === 'assistente') {
+    if (estado.popups[chave]) {
+      estado.zIndexPopup += 1;
+      estado.popups[chave].zIndex = estado.zIndexPopup;
+      estado.popups[chave].minimizado = false;
+      estado.popupAtivo = chave;
+      renderizarPopups(true);
+      return;
+    }
+    const container = document.getElementById('popups-container');
+    const largura = container ? container.clientWidth : 800;
+    const LARGURA_IA = 360;
+    const MARGEM = 16;
+    estado.popups[chave] = {
+      fixado: true,
+      minimizado: false,
+      semAlfinete: false,
+      x: Math.max(MARGEM, largura - LARGURA_IA - MARGEM),
+      y: MARGEM,
+      zIndex: ++estado.zIndexPopup,
+    };
+    estado.popupAtivo = chave;
     renderizarPopups(true);
     return;
   }
@@ -1906,7 +2190,7 @@ function ligarEventosPopup(el, chave) {
   btnMinimizar.addEventListener('click', (e) => {
     e.stopPropagation();
     cfg.minimizado = !cfg.minimizado;
-    el.className = 'popup-propriedades' + (cfg.minimizado ? ' minimizado' : '');
+    el.classList.toggle('minimizado', cfg.minimizado);
     btnMinimizar.title = cfg.minimizado ? 'Expandir' : 'Minimizar';
     btnMinimizar.innerHTML = cfg.minimizado
       ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 9l6 6 6-6z"/></svg>'
@@ -1961,19 +2245,73 @@ function ligarEventosPopup(el, chave) {
     arrastando = false;
   }
 
+  // Redimensionamento vertical pelas extremidades superior e inferior (Assistente IA)
+  const alcaTopo = el.querySelector('.ia-resize-top');
+  const alcaBase = el.querySelector('.ia-resize-bottom');
+  let redimensionando = null;
+
+  function iniciarRedimensionamento(borda, e) {
+    if (cfg.minimizado || !el.parentElement) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = el.getBoundingClientRect();
+    redimensionando = {
+      borda,
+      startY: e.clientY,
+      startTop: cfg.y,
+      startHeight: rect.height,
+    };
+  }
+
+  alcaTopo?.addEventListener('mousedown', (e) => iniciarRedimensionamento('top', e));
+  alcaBase?.addEventListener('mousedown', (e) => iniciarRedimensionamento('bottom', e));
+
+  function moverRedimensionamento(e) {
+    if (!redimensionando || !el.parentElement) return;
+    const contRect = el.parentElement.getBoundingClientRect();
+    const MIN_ALTURA = 320;
+    const MAX_ALTURA = Math.max(MIN_ALTURA, contRect.height - 16);
+    const dy = e.clientY - redimensionando.startY;
+
+    if (redimensionando.borda === 'bottom') {
+      const limiteBase = Math.max(MIN_ALTURA, contRect.height - cfg.y - 8);
+      const novaAltura = Math.max(MIN_ALTURA, Math.min(limiteBase, MAX_ALTURA, redimensionando.startHeight + dy));
+      cfg.height = Math.round(novaAltura);
+      el.style.height = cfg.height + 'px';
+    } else {
+      const baseFixa = redimensionando.startTop + redimensionando.startHeight;
+      const novoTop = Math.max(8, Math.min(baseFixa - MIN_ALTURA, redimensionando.startTop + dy));
+      const novaAltura = Math.min(MAX_ALTURA, baseFixa - novoTop);
+      cfg.y = Math.round(baseFixa - novaAltura);
+      cfg.height = Math.round(novaAltura);
+      el.style.top = cfg.y + 'px';
+      el.style.height = cfg.height + 'px';
+    }
+  }
+
+  function soltarRedimensionamento() {
+    redimensionando = null;
+  }
+
   document.addEventListener('mousemove', mover);
   document.addEventListener('mouseup', soltar);
+  document.addEventListener('mousemove', moverRedimensionamento);
+  document.addEventListener('mouseup', soltarRedimensionamento);
 
   limpezasPopups.push(() => {
     document.removeEventListener('mousemove', mover);
     document.removeEventListener('mouseup', soltar);
+    document.removeEventListener('mousemove', moverRedimensionamento);
+    document.removeEventListener('mouseup', soltarRedimensionamento);
   });
 }
 
 function extrairTipoEId(chave) {
   if (chave === 'comandos') return { tipo: 'comandos', id: 'lista' };
+  if (chave === 'assistente') return { tipo: 'assistente', id: 'ia' };
   if (chave === 'construir') return { tipo: 'construir', id: 'modal' };
   if (chave.startsWith('montagem:')) return { tipo: 'montagem', id: chave.slice(9) };
+  if (chave.startsWith('osciloscopio:')) return { tipo: 'osciloscopio', id: chave.slice(13) };
   const idx = chave.indexOf(':');
   if (idx === -1) return { tipo: 'comp', id: chave };
   return {
@@ -2013,15 +2351,22 @@ function renderizarPopups(forcar = false) {
     const ehGrupo = tipo === 'area' || tipo === 'grupo';
     const ehMontagem = tipo === 'montagem';
     const ehComandos = tipo === 'comandos';
+    const ehOsciloscopio = tipo === 'osciloscopio';
+    const ehAssistente = tipo === 'assistente';
     const el = document.createElement('div');
     el.className =
       'popup-propriedades' +
       (ehGrupo ? ' popup-grupo' : '') +
       (ehMontagem ? ' popup-montagem-largo' : '') +
       (ehComandos ? ' popup-comandos' : '') +
+      (ehOsciloscopio ? ' popup-osciloscopio' : '') +
+      (ehAssistente ? ' popup-assistente-ia' : '') +
       (cfg.minimizado ? ' minimizado' : '');
     el.style.left = cfg.x + 'px';
     el.style.top = cfg.y + 'px';
+    if (ehAssistente && Number.isFinite(cfg.height)) {
+      el.style.height = cfg.height + 'px';
+    }
     if (!cfg.zIndex) {
       estado.zIndexPopup += 1;
       cfg.zIndex = estado.zIndexPopup;
@@ -2044,10 +2389,14 @@ function renderizarPopups(forcar = false) {
 
     if (tipo === 'comandos') {
       tituloHtml = `<span class="popup-titulo">Comandos</span>`;
+    } else if (tipo === 'assistente') {
+      tituloHtml = `<span class="popup-titulo">Assistente IA</span>`;
     } else if (tipo === 'construir') {
       tituloHtml = `<span class="popup-titulo">Construir</span>`;
     } else if (tipo === 'montagem') {
       tituloHtml = `<span class="popup-titulo">Montagem</span>`;
+    } else if (tipo === 'osciloscopio') {
+      tituloHtml = `<span class="popup-titulo">${escaparHtml(tituloPopup)}</span>`;
     } else if (tipo === 'comp') {
       tituloHtml = `
         <span class="popup-titulo popup-titulo-editavel"
@@ -2086,6 +2435,7 @@ function renderizarPopups(forcar = false) {
       `;
 
     el.innerHTML = `
+      ${ehAssistente ? '<div class="ia-resize-handle ia-resize-top" title="Arraste para redimensionar"></div>' : ''}
       <div class="popup-cabecalho">
         ${botaoAlfinete}
         ${tituloHtml}
@@ -2103,6 +2453,7 @@ function renderizarPopups(forcar = false) {
         </button>
       </div>
       <div class="popup-corpo"></div>
+      ${ehAssistente ? '<div class="ia-resize-handle ia-resize-bottom" title="Arraste para redimensionar"></div>' : ''}
     `;
 
     const corpo = el.querySelector('.popup-corpo');
@@ -2145,6 +2496,7 @@ function carregarDadosCircuito(dados) {
   estado.resultado = null;
   estado.popups = {};
   estado.popupAtivo = null;
+  limparHistoricoOsciloscopio();
   canvas.view.zoom = view.zoom;
   canvas.view.panX = view.panX;
   canvas.view.panY = view.panY;

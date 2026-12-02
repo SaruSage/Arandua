@@ -29,6 +29,20 @@ let timerAutosave = null;
  * Serializa o estado atual em um objeto pronto para JSON.
  * Remove campos transitórios (estado de simulação, seleção).
  */
+function clonarPropriedades(props = {}) {
+  const copia = { ...props };
+  if (props.pontaPreta && typeof props.pontaPreta === 'object') {
+    copia.pontaPreta = { x: props.pontaPreta.x, y: props.pontaPreta.y };
+  }
+  if (props.pontaVermelha && typeof props.pontaVermelha === 'object') {
+    copia.pontaVermelha = { x: props.pontaVermelha.x, y: props.pontaVermelha.y };
+  }
+  if (props.posicaoNome && typeof props.posicaoNome === 'object') {
+    copia.posicaoNome = { ...props.posicaoNome };
+  }
+  return copia;
+}
+
 export function serializar(estado) {
   const componentes = estado.circuito.componentes.map((c) => ({
     id: c.id,
@@ -37,7 +51,7 @@ export function serializar(estado) {
     y: c.y,
     rotacao: c.rotacao || 0,
     ...(c.nomeCustom ? { nomeCustom: c.nomeCustom } : {}),
-    propriedades: { ...c.propriedades },
+    propriedades: clonarPropriedades(c.propriedades),
   }));
 
   const fios = estado.circuito.fios.map((f) => ({
@@ -187,7 +201,7 @@ export function reconstruir(dados) {
       y: comp.y,
       rotacao: comp.rotacao || 0,
       ...(comp.nomeCustom ? { nomeCustom: String(comp.nomeCustom).slice(0, 15) } : {}),
-      propriedades: { ...def.padrao, ...comp.propriedades },
+      propriedades: clonarPropriedades({ ...def.padrao, ...comp.propriedades }),
       pinos: obterPinosComponente(comp.tipo, { ...def.padrao, ...comp.propriedades }),
       dimensoes: obterDimensoesComponente(comp.tipo, { ...def.padrao, ...comp.propriedades }),
       estado: {},

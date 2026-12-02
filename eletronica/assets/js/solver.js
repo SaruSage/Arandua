@@ -39,12 +39,24 @@ function tensaoNominalFonte(comp) {
   return Number.isFinite(tensao) ? tensao : 5;
 }
 
+export function tensaoInstantaneaFonteAC(comp, tempo = null) {
+  const pico = Number(comp?.propriedades?.amplitude ?? 12);
+  const amplitude = Number.isFinite(pico) ? pico : 12;
+  if (tempo === null || tempo === undefined || !Number.isFinite(tempo)) {
+    return amplitude;
+  }
+  const freqBruta = Number(comp?.propriedades?.frequencia ?? 60);
+  const frequencia = Number.isFinite(freqBruta) && freqBruta >= 0 ? freqBruta : 60;
+  return amplitude * Math.sin(2 * Math.PI * frequencia * tempo);
+}
+
 function ehFonteDeAlimentacao(comp) {
   return ['BATERIA', 'FONTE_AC', 'FONTE_POSITIVA'].includes(comp.tipo);
 }
 
 function componenteDependeDeAlimentacao(comp, modelo = CATALOGO[comp.tipo]?.modelo) {
   return modelo === 'logica'
+    || modelo === 'flipflop'
     || (modelo === 'composto' && ['AMP_OP', 'CI_GENERICO'].includes(comp.tipo))
     || ['TRANSISTOR_NPN', 'TRANSISTOR_PNP'].includes(comp.tipo);
 }
@@ -257,6 +269,22 @@ function construirNos(circuito) {
   }
   const noTerraPorNo = nos.map((no) => nosTerraPorRaiz.get(encontrarIlha(no.id)));
   const raizesAlimentadas = new Set(fontesPorRaiz.keys());
+  let mudouAlimentacao = true;
+  while (mudouAlimentacao) {
+    mudouAlimentacao = false;
+    for (const comp of componentes) {
+      if (comp.tipo !== 'TRANSFORMADOR') continue;
+      const rPrimario = encontrarIlha(pinoParaNo.get(`${comp.id}:p1`));
+      const rSecundario = encontrarIlha(pinoParaNo.get(`${comp.id}:s1`));
+      if (raizesAlimentadas.has(rPrimario) && !raizesAlimentadas.has(rSecundario)) {
+        raizesAlimentadas.add(rSecundario);
+        mudouAlimentacao = true;
+      } else if (raizesAlimentadas.has(rSecundario) && !raizesAlimentadas.has(rPrimario)) {
+        raizesAlimentadas.add(rPrimario);
+        mudouAlimentacao = true;
+      }
+    }
+  }
   const nosAlimentados = nos.map((no) => raizesAlimentadas.has(encontrarIlha(no.id)));
 
   return { nos, pinoParaNo, noTerraPorNo, noTerraGlobal, nosAlimentados };
@@ -438,8 +466,11 @@ function montarSistema(
   noTerraPorNo,
   nosAlimentados,
   avisos,
-  noTerraGlobal
+  noTerraGlobal,
+  opcoes = {}
 ) {
+  const tempo = Number.isFinite(opcoes?.tempo) ? opcoes.tempo : null;
+  const dtPasso = Number.isFinite(opcoes?.dt) && opcoes.dt > 0 ? opcoes.dt : 1e-4;
   const numNos = nos.length;
   const componentes = componentesPorId(circuito);
   const fontesTensao = componentes.filter(
@@ -541,10 +572,15 @@ function montarSistema(
           ? Math.max(0, Math.min(1, Number(comp.propriedades?.danoPolaridade) || 0))
           : 0;
         const c = Number(comp.propriedades.capacitancia) * Math.max(0.15, 1 - dano * 0.7);
-        const dt = 1e-4;
+        const dt = tempo !== null ? dtPasso : 1e-4;
+        const vCapacitorAnterior = tempo !== null
+          ? (Number.isFinite(comp.estado?.tensaoPassoAnterior)
+            ? comp.estado.tensaoPassoAnterior
+            : (Number(comp.propriedades?.tensaoInicial) || 0))
+          : vAnt;
         const g = Math.max(c / dt, G_MIN);
         adicionarCondutancia(G, n1, n2, g);
-        adicionarFonteCorrente(I, n1, n2, g * vAnt);
+        adicionarFonteCorrente(I, n1, n2, g * vCapacitorAnterior);
         if (comp.tipo === 'CAPACITOR') {
           const tensaoReversa = Math.max(0, -vAnt);
           const fuga = Math.min(0.1, dano * 0.02 + tensaoReversa * 0.001);
@@ -552,28 +588,36 @@ function montarSistema(
         }
       } else if (comp.tipo === 'INDUTOR') {
         const l = comp.propriedades.indutancia;
-        const dt = 1e-4;
+        const dt = tempo !== null ? dtPasso : 1e-4;
         const g = Math.max(dt / Math.max(l, 1e-9), G_MIN);
         const n1 = pinoParaNo.get(`${comp.id}:p1`);
         const n2 = pinoParaNo.get(`${comp.id}:p2`);
         adicionarCondutancia(G, n1, n2, g);
-        adicionarFonteCorrente(I, n1, n2, g * vAnt);
+        if (tempo !== null) {
+          const iIndutorAnterior = Number.isFinite(comp.estado?.correntePassoAnterior)
+            ? comp.estado.correntePassoAnterior
+            : 0;
+          adicionarFonteCorrente(I, n1, n2, -iIndutorAnterior);
+        } else {
+          adicionarFonteCorrente(I, n1, n2, g * vAnt);
+        }
       } else if (comp.tipo === 'TRANSFORMADOR') {
-        // Acoplamento ideal: V1/N1 = V2/N2, I1*N1 = -I2*N2
-        const n1 = comp.propriedades.espirasPrimario;
-        const n2 = comp.propriedades.espirasSecundario;
-        const rel = n2 / Math.max(n1, 1);
+        // Acoplamento ideal: Vs = (N2/N1) * Vp, com isolamento galvânico entre primário e secundário
+        const n1 = Math.max(Number(comp.propriedades?.espirasPrimario) || 100, 1);
+        const n2 = Math.max(Number(comp.propriedades?.espirasSecundario) || 100, 1);
+        const rel = n2 / n1;
         const p1 = pinoParaNo.get(`${comp.id}:p1`);
         const p2 = pinoParaNo.get(`${comp.id}:p2`);
         const s1 = pinoParaNo.get(`${comp.id}:s1`);
         const s2 = pinoParaNo.get(`${comp.id}:s2`);
-        // Modelo simplificado: primário com resistência baixa,
-        // secundário como fonte dependente do primário
-        adicionarCondutancia(G, p1, p2, 1 / 0.5);
-        adicionarCondutancia(G, s1, s2, 1 / 0.5);
-        // Acoplamento: corrente no secundário proporcional ao primário
-        const vPrim = vAnt;
-        adicionarFonteCorrente(I, s1, s2, rel * vPrim * 0.5);
+        // Enrolamento primário (impedância de magnetização) e secundário (fonte equivalente Thevenin/Norton)
+        const gPrim = 1 / 1000;
+        const rSec = 0.5;
+        const gSec = 1 / rSec;
+        adicionarCondutancia(G, p1, p2, gPrim);
+        adicionarCondutancia(G, s1, s2, gSec);
+        const vPrim = (tensoesAnteriores[p1] ?? 0) - (tensoesAnteriores[p2] ?? 0);
+        adicionarFonteCorrente(I, s1, s2, rel * vPrim * gSec);
       } else if (comp.tipo === 'TRANSFORMADOR_TOMADA') {
         const baseIndice = indiceTransformador.get(comp.id);
         const espiras = [
@@ -685,7 +729,9 @@ function montarSistema(
       const idx = indiceFonte.get(comp.id);
       const n1 = pinoParaNo.get(`${comp.id}:p1`);
       const n2 = pinoParaNo.get(`${comp.id}:p2`);
-      const v = comp.propriedades.tensao ?? comp.propriedades.amplitude ?? 5;
+      const v = comp.tipo === 'FONTE_AC'
+        ? tensaoInstantaneaFonteAC(comp, tempo)
+        : (comp.propriedades.tensao ?? comp.propriedades.amplitude ?? 5);
 
       G[idx][n1] += 1;
       G[idx][n2] -= 1;
@@ -750,6 +796,31 @@ function montarSistema(
         const gSaida = 1 / 100; // 100 Ω de saída
         adicionarCondutancia(G, noY, terra, gSaida);
         adicionarFonteCorrente(I, noY, terra, gSaida * vSaida);
+      }
+    }
+
+    /* ---- FLIP-FLOPS (saídas Q e /Q vêm da memória do componente) ---- */
+    else if (modelo === 'flipflop') {
+      const RESISTENCIA_PULLDOWN = 1e6; // entradas flutuantes leem 0
+      const pinosSaida = ['q', 'qn'];
+
+      for (const p of comp.pinos.filter((pino) => !pinosSaida.includes(pino.id))) {
+        const no = pinoParaNo.get(`${comp.id}:${p.id}`);
+        const terra = noTerraPorNo[no];
+        if (no !== undefined && no !== terra) {
+          adicionarCondutancia(G, no, terra, 1 / RESISTENCIA_PULLDOWN);
+        }
+      }
+
+      const vcc = calcularVcc(circuito);
+      const q = obterEstadoQ(comp);
+      const gSaida = 1 / 100; // 100 Ω de saída
+      for (const [pinoId, nivel] of [['q', q], ['qn', 1 - q]]) {
+        const no = pinoParaNo.get(`${comp.id}:${pinoId}`);
+        if (no === undefined) continue;
+        const terra = noTerraPorNo[no];
+        adicionarCondutancia(G, no, terra, gSaida);
+        adicionarFonteCorrente(I, no, terra, gSaida * (nivel === 1 ? vcc : 0));
       }
     }
 
@@ -855,9 +926,121 @@ function calcularResistencia(comp) {
   return 1000;
 }
 
+/* ===== FLIP-FLOPS ===== */
+
+/** Tensão lógica "1" do circuito: maior fonte presente, ou 5 V por padrão. */
+function calcularVcc(circuito) {
+  const vccFonte = Math.max(
+    ...circuito.componentes
+      .filter(ehFonteDeAlimentacao)
+      .map((c) => c.propriedades?.tensao || c.propriedades?.amplitude || 0),
+    0
+  );
+  return vccFonte > 0 ? vccFonte : VCC_PADRAO;
+}
+
+/** Estado Q atual do flip-flop (0 ou 1); usa o estado inicial até o primeiro cálculo. */
+function obterEstadoQ(comp) {
+  if (comp.estado?.q === 0 || comp.estado?.q === 1) return comp.estado.q;
+  return Number(comp.propriedades?.qInicial) === 1 ? 1 : 0;
+}
+
+function proximoEstadoFlipFlop(comp, q, nivel) {
+  switch (comp.tipo) {
+    case 'FF_D': {
+      const d = nivel('d');
+      return d === null ? q : d;
+    }
+    case 'FF_T':
+      return nivel('t') === 1 ? 1 - q : q;
+    case 'FF_JK': {
+      const j = nivel('j') === 1;
+      const k = nivel('k') === 1;
+      if (j && k) return 1 - q;
+      if (j) return 1;
+      if (k) return 0;
+      return q;
+    }
+    case 'FF_SR': {
+      const s = nivel('s') === 1;
+      const r = nivel('r') === 1;
+      if (s && !r) return 1;
+      if (r && !s) return 0;
+      return q; // 00 mantém; 11 é proibido e também mantém
+    }
+    default:
+      return q;
+  }
+}
+
+/**
+ * Atualiza a memória dos flip-flops a partir do resultado já resolvido:
+ * detecta a borda de clock, amostra as entradas de todos os flip-flops no mesmo
+ * instante (comportamento síncrono) e aplica SET/RST assíncronos (nível alto).
+ * Retorna true se algum Q mudou, pedindo uma nova resolução do circuito.
+ */
+function atualizarFlipFlops(circuito, resultado) {
+  const vcc = calcularVcc(circuito);
+  const pendentes = [];
+
+  for (const comp of circuito.componentes) {
+    if (CATALOGO[comp.tipo]?.modelo !== 'flipflop') continue;
+    comp.estado = comp.estado || {};
+
+    const nivel = (pinoId) => {
+      const tensao = resultado.tensoes?.[`${comp.id}:${pinoId}`];
+      return tensao === null || tensao === undefined || !Number.isFinite(tensao)
+        ? null
+        : tensaoParaLogico(tensao, vcc);
+    };
+
+    const clk = nivel('clk');
+    if (clk === null) continue; // sem alimentação: mantém a memória
+
+    const qAtual = obterEstadoQ(comp);
+    const anterior = comp.estado.clkAnterior;
+    const descida = comp.propriedades?.borda === 'Descida';
+    const houveBorda = anterior === 0 || anterior === 1
+      ? (descida ? anterior === 1 && clk === 0 : anterior === 0 && clk === 1)
+      : false;
+
+    let novoQ = houveBorda ? proximoEstadoFlipFlop(comp, qAtual, nivel) : qAtual;
+    if (nivel('rst') === 1) novoQ = 0;
+    else if (nivel('set') === 1) novoQ = 1;
+
+    pendentes.push({ comp, clk, qAtual, novoQ });
+  }
+
+  let mudou = false;
+  for (const { comp, clk, qAtual, novoQ } of pendentes) {
+    comp.estado.clkAnterior = clk;
+    comp.estado.q = novoQ;
+    if (novoQ !== qAtual) mudou = true;
+  }
+  return mudou;
+}
+
 /* ===== API PÚBLICA ===== */
 
-export function simular(circuito) {
+/**
+ * Resolve o circuito. Quando há flip-flops, repete a resolução enquanto algum Q mudar
+ * (por exemplo, contadores assíncronos propagam a borda de um estágio ao próximo).
+ */
+export function simular(circuito, opcoes = {}) {
+  let resultado = simularPasso(circuito, opcoes);
+  const temFlipFlop = circuito.componentes.some(
+    (comp) => CATALOGO[comp.tipo]?.modelo === 'flipflop'
+  );
+  if (!temFlipFlop) return resultado;
+
+  for (let passo = 0; passo < 16; passo++) {
+    if (!atualizarFlipFlops(circuito, resultado)) break;
+    resultado = simularPasso(circuito, opcoes);
+  }
+  return resultado;
+}
+
+function simularPasso(circuito, opcoes = {}) {
   const avisos = [];
   if (circuito.componentes.length === 0) {
     return {
@@ -872,6 +1055,16 @@ export function simular(circuito) {
   const { nos, pinoParaNo, noTerraPorNo, noTerraGlobal, nosAlimentados } = construirNos(circuito);
 
   let tensoesAnteriores = {};
+  const vccInicial = calcularVcc(circuito);
+  for (const comp of componentesPorId(circuito)) {
+    if (CATALOGO[comp.tipo]?.modelo !== 'logica') continue;
+    const noY = pinoParaNo.get(`${comp.id}:y`);
+    if (noY === undefined) continue;
+    const saidaPrev = comp.estado?.saida ?? comp.propriedades?.saidaInicial;
+    if (saidaPrev === 0 || saidaPrev === 1) {
+      tensoesAnteriores[noY] = saidaPrev === 1 ? vccInicial : 0;
+    }
+  }
   let V = null;
   let Vant = null;
   let convergiu = false;
@@ -886,7 +1079,8 @@ export function simular(circuito) {
       noTerraPorNo,
       nosAlimentados,
       avisos,
-      noTerraGlobal
+      noTerraGlobal,
+      opcoes
     );
     const Vbruto = resolverGauss(G, I);
 
@@ -960,7 +1154,7 @@ export function simular(circuito) {
     }
   }
 
-  let resultado = finalizar(circuito, nos, pinoParaNo, V, convergiu, avisos, nosAlimentados);
+  let resultado = finalizar(circuito, nos, pinoParaNo, V, convergiu, avisos, nosAlimentados, opcoes);
   atualizarEstadoCapacitoresPolarizados(circuito, resultado);
 
   // Verifica queima de fusíveis (APENAS com excesso real, margem de 1%)
@@ -999,7 +1193,8 @@ export function simular(circuito) {
         noTerraPorNo,
         nosAlimentados,
         avisosPos,
-        noTerraGlobal
+        noTerraGlobal,
+        opcoes
       );
       const Vbruto = resolverGauss(G, I);
       let maxDelta = 0;
@@ -1046,7 +1241,8 @@ export function simular(circuito) {
       Vpos,
       convPos,
       [...avisosPos, ...avisosQueima],
-      nosAlimentados
+      nosAlimentados,
+      opcoes
     );
     resultado.queimouFusivel = true;
   }
@@ -1054,7 +1250,9 @@ export function simular(circuito) {
   return resultado;
 }
 
-function finalizar(circuito, nos, pinoParaNo, V, convergiu, avisos, nosAlimentados) {
+function finalizar(circuito, nos, pinoParaNo, V, convergiu, avisos, nosAlimentados, opcoes = {}) {
+  const tempo = Number.isFinite(opcoes?.tempo) ? opcoes.tempo : null;
+  const dtPasso = Number.isFinite(opcoes?.dt) && opcoes.dt > 0 ? opcoes.dt : 1e-4;
   const tensoes = {};
   const componentes = componentesPorId(circuito);
   for (const comp of componentes) {
@@ -1078,27 +1276,84 @@ function finalizar(circuito, nos, pinoParaNo, V, convergiu, avisos, nosAlimentad
       );
     });
   for (const comp of componentes) {
+    if (CATALOGO[comp.tipo]?.modelo === 'medidor') {
+      correntes[comp.id] = 0;
+      continue;
+    }
     if (!componenteAlimentado(comp, pinoParaNo, nosAlimentados)) {
       correntes[comp.id] = 0;
       continue;
     }
 
     const def = CATALOGO[comp.tipo];
-    if (comp.tipo === 'TRANSFORMADOR_TOMADA') {
+    if (def.modelo === 'fonte' || def.modelo === 'fonte-positiva') {
+      const idxFonte = fontesTensao.findIndex((f) => f.id === comp.id);
+      correntes[comp.id] = idxFonte >= 0 ? -(V[nos.length + idxFonte] ?? 0) : 0;
+    } else if (def.modelo === 'chave' && ['CHAVE', 'CHAVE_SIMPLES', 'BOTAO'].includes(comp.tipo)) {
+      if (chaveFechada(comp)) {
+        const n1 = pinoParaNo.get(`${comp.id}:p1`);
+        const n2 = pinoParaNo.get(`${comp.id}:p2`);
+        correntes[comp.id] = ((V[n1] ?? 0) - (V[n2] ?? 0)) / 0.001;
+      } else {
+        correntes[comp.id] = 0;
+      }
+    } else if (comp.tipo === 'TRANSFORMADOR') {
+      const n1 = Math.max(Number(comp.propriedades?.espirasPrimario) || 100, 1);
+      const n2 = Math.max(Number(comp.propriedades?.espirasSecundario) || 100, 1);
+      const rel = n2 / n1;
+      const p1 = pinoParaNo.get(`${comp.id}:p1`);
+      const p2 = pinoParaNo.get(`${comp.id}:p2`);
+      const s1 = pinoParaNo.get(`${comp.id}:s1`);
+      const s2 = pinoParaNo.get(`${comp.id}:s2`);
+      const vPrim = (V[p1] ?? 0) - (V[p2] ?? 0);
+      const vSec = (V[s1] ?? 0) - (V[s2] ?? 0);
+      const gSec = 1 / 0.5;
+      correntes[comp.id] = (rel * vPrim - vSec) * gSec;
+    } else if (comp.tipo === 'TRANSFORMADOR_TOMADA') {
       correntes[comp.id] = V[indiceCorrenteTransformador.get(comp.id)] ?? 0;
     } else if (comp.tipo === 'CAPACITOR' || comp.tipo === 'CAPACITOR_NAO_POLARIZADO') {
       const n1 = pinoParaNo.get(`${comp.id}:p1`);
       const n2 = pinoParaNo.get(`${comp.id}:p2`);
       const tensao = (V[n1] ?? 0) - (V[n2] ?? 0);
+      const dano = comp.tipo === 'CAPACITOR'
+        ? Math.max(0, Math.min(1, Number(comp.propriedades?.danoPolaridade) || 0))
+        : 0;
+      const c = Number(comp.propriedades.capacitancia) * Math.max(0.15, 1 - dano * 0.7);
+      const vPrev = tempo !== null
+        ? (Number.isFinite(comp.estado?.tensaoPassoAnterior)
+          ? comp.estado.tensaoPassoAnterior
+          : (Number(comp.propriedades?.tensaoInicial) || 0))
+        : tensao;
+      const iCap = tempo !== null ? (c * (tensao - vPrev)) / dtPasso : 0;
+
       if (comp.tipo === 'CAPACITOR' && comp.propriedades?.rompido === true) {
         correntes[comp.id] = tensao * 100;
       } else if (comp.tipo === 'CAPACITOR') {
-        const dano = Math.max(0, Math.min(1, Number(comp.propriedades?.danoPolaridade) || 0));
         const reversa = Math.max(0, -tensao);
         const fuga = Math.min(0.1, dano * 0.02 + reversa * 0.001);
-        correntes[comp.id] = tensao * fuga;
+        correntes[comp.id] = iCap + tensao * fuga;
       } else {
-        correntes[comp.id] = 0;
+        correntes[comp.id] = iCap;
+      }
+      if (tempo !== null) {
+        comp.estado = comp.estado || {};
+        comp.estado.tensaoPassoAnterior = tensao;
+      }
+    } else if (comp.tipo === 'INDUTOR') {
+      const n1 = pinoParaNo.get(`${comp.id}:p1`);
+      const n2 = pinoParaNo.get(`${comp.id}:p2`);
+      const tensao = (V[n1] ?? 0) - (V[n2] ?? 0);
+      const l = Math.max(Number(comp.propriedades?.indutancia) || 1e-3, 1e-9);
+      if (tempo !== null) {
+        const iPrev = Number.isFinite(comp.estado?.correntePassoAnterior)
+          ? comp.estado.correntePassoAnterior
+          : 0;
+        const iInd = iPrev + (dtPasso / l) * tensao;
+        correntes[comp.id] = iInd;
+        comp.estado = comp.estado || {};
+        comp.estado.correntePassoAnterior = iInd;
+      } else {
+        correntes[comp.id] = tensao / Math.max(calcularResistencia(comp), 1e-9);
       }
     } else if (def.modelo === 'linear' && comp.pinos.length >= 2) {
       const n1 = pinoParaNo.get(`${comp.id}:${comp.pinos[0].id}`);
@@ -1191,6 +1446,15 @@ function finalizar(circuito, nos, pinoParaNo, V, convergiu, avisos, nosAlimentad
           p.valor = null;
         }
       }
+    }
+
+    if (comp.tipo === 'FONTE_AC') {
+      const pico = Number(comp.propriedades?.amplitude ?? 12);
+      const vInst = tensaoInstantaneaFonteAC(comp, tempo);
+      comp.estado = comp.estado || {};
+      comp.estado.tensaoInstantanea = vInst;
+      comp.estado.tensaoPico = pico;
+      comp.estado.tensaoEficaz = pico / Math.SQRT2;
     }
 
     if (comp.tipo === 'LED') {

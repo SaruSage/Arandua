@@ -8,6 +8,7 @@ import { CATALOGO, obterAreaSelecaoPersonalizada } from './catalogo.js';
 import { desenharFios, desenharFioFantasma, pinoEm } from './fios.js';
 import { desenharGrupos, desenharSelecaoRetangular, boundsDoComponente } from './grupos.js';
 import { obterProgressoEstiloRealista } from './visual.js';
+import { calcularLeituraMedidor, desenharCabosMedidores } from './medidor.js';
 
 export const GRADE_BASE = 40;        // espaçamento base em unidades de mundo
 export const SUBDIVISOES = 4;        // cada célula tem 4x4 subdivisões
@@ -528,6 +529,14 @@ export function criarCanvas(elemento, estado) {
         desenharNomeComponente(ctx, comp, view);
         continue;
       }
+      if (comp.tipo === 'MEDIDOR') {
+        comp._leituraMedidor = calcularLeituraMedidor(
+          circuito,
+          comp,
+          estado?.resultado,
+          estado?.simulando
+        );
+      }
       const tela = mundoParaTela(comp.x, comp.y);
       desenharComponente(ctx, comp, tela.x, tela.y, view.zoom, {
         coresConexao: coresPorComponente.get(comp.id),
@@ -535,6 +544,9 @@ export function criarCanvas(elemento, estado) {
       });
       desenharNomeComponente(ctx, comp, view);
     }
+
+    // Cabos e pontas de prova dos medidores (acima de fios e componentes)
+    desenharCabosMedidores(ctx, circuito, view, estado?.resultado, estado?.simulando);
 
     // Alerta de nós sem conexão durante a simulação
     desenharAlertaNosDesconectados(ctx, circuito, view);

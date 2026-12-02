@@ -792,6 +792,294 @@ export const RECEITAS_MONTAGEM = {
   CI_GENERICO: criarReceitaCiGenerico(),
 };
 
+const TIPOS_FLIPFLOP = new Set(['FF_D', 'FF_T', 'FF_JK', 'FF_SR']);
+
+function criarReceitaFlipFlopPortas(tipo) {
+  const basePecas = [
+    { ref: 'InCLK', tipo: 'NO', rotulo: 'Entrada CLK', valor: 'Clock' },
+    { ref: 'N1', tipo: 'NAND', rotulo: 'NAND 1 (entrada Set)', valor: 'CMOS', propriedades: { familia: 'CMOS', saidaInicial: 1 } },
+    { ref: 'N2', tipo: 'NAND', rotulo: 'NAND 2 (entrada Reset)', valor: 'CMOS', propriedades: { familia: 'CMOS', saidaInicial: 1 } },
+    { ref: 'N3', tipo: 'NAND', rotulo: 'NAND 3 (Latch Q)', valor: 'CMOS', propriedades: { familia: 'CMOS', saidaInicial: 0 } },
+    { ref: 'N4', tipo: 'NAND', rotulo: 'NAND 4 (Latch /Q)', valor: 'CMOS', propriedades: { familia: 'CMOS', saidaInicial: 1 } },
+    { ref: 'OutQ', tipo: 'NO', rotulo: 'Saída Q', valor: 'Q' },
+    { ref: 'OutQn', tipo: 'NO', rotulo: 'Saída /Q', valor: '/Q' },
+  ];
+
+  const baseLigacoes = [
+    ['InCLK.p', 'N1.b'],
+    ['InCLK.p', 'N2.a'],
+    ['N1.y', 'N3.a'],
+    ['N2.y', 'N4.b'],
+    ['N3.y', 'OutQ.p'],
+    ['N4.y', 'OutQn.p'],
+    // Realimentação cruzada do latch SR (memória)
+    ['OutQ.p', 'N4.a'],
+    ['OutQn.p', 'N3.b'],
+  ];
+
+  const baseLayout = {
+    InCLK: { dx: -180, dy: 0 },
+    N1: { dx: -70, dy: -70 },
+    N2: { dx: -70, dy: 70 },
+    N3: { dx: 90, dy: -70 },
+    N4: { dx: 90, dy: 70 },
+    OutQ: { dx: 210, dy: -70 },
+    OutQn: { dx: 210, dy: 70 },
+  };
+
+  if (tipo === 'FF_SR') {
+    return {
+      titulo: 'Estrutura em Portas Lógicas',
+      subtitulo: '4 Portas NAND (Latch SR com Clock)',
+      descricao:
+        'Duas portas NAND na entrada habilitam S e R quando CLK=1, acionando um latch SR com duas portas NAND em realimentação cruzada que armazena o bit em Q e /Q.',
+      pecas: [
+        { ref: 'InS', tipo: 'NO', rotulo: 'Entrada S (Set)', valor: 'S' },
+        { ref: 'InR', tipo: 'NO', rotulo: 'Entrada R (Reset)', valor: 'R' },
+        ...basePecas,
+      ],
+      ligacoes: [
+        ['InS.p', 'N1.a'],
+        ['InR.p', 'N2.b'],
+        ...baseLigacoes,
+      ],
+      entradas: ['InS.p', 'InCLK.p', 'InR.p'],
+      saidas: ['OutQ.p', 'OutQn.p'],
+      mapeamentoPinos: {
+        s: { ref: 'InS', pino: 'p' },
+        clk: { ref: 'InCLK', pino: 'p' },
+        r: { ref: 'InR', pino: 'p' },
+        q: { ref: 'OutQ', pino: 'p' },
+        qn: { ref: 'OutQn', pino: 'p' },
+      },
+      layoutRelativo: {
+        InS: { dx: -180, dy: -70 },
+        InR: { dx: -180, dy: 70 },
+        ...baseLayout,
+      },
+    };
+  }
+
+  if (tipo === 'FF_D') {
+    return {
+      titulo: 'Estrutura em Portas Lógicas',
+      subtitulo: '1 Inversor NOT + 4 Portas NAND',
+      descricao:
+        'O inversor gera o complemento /D para a entrada Reset, eliminando o estado proibido. As 4 portas NAND formam o latch D habilitado por CLK com memória em realimentação cruzada.',
+      pecas: [
+        { ref: 'InD', tipo: 'NO', rotulo: 'Entrada D (Dado)', valor: 'D' },
+        { ref: 'INV', tipo: 'NOT', rotulo: 'Inversor (/D)', valor: 'CMOS' },
+        ...basePecas,
+      ],
+      ligacoes: [
+        ['InD.p', 'N1.a'],
+        ['InD.p', 'INV.a'],
+        ['INV.y', 'N2.b'],
+        ...baseLigacoes,
+      ],
+      entradas: ['InD.p', 'InCLK.p'],
+      saidas: ['OutQ.p', 'OutQn.p'],
+      mapeamentoPinos: {
+        d: { ref: 'InD', pino: 'p' },
+        clk: { ref: 'InCLK', pino: 'p' },
+        q: { ref: 'OutQ', pino: 'p' },
+        qn: { ref: 'OutQn', pino: 'p' },
+      },
+      layoutRelativo: {
+        InD: { dx: -250, dy: -70 },
+        INV: { dx: -170, dy: 70 },
+        ...baseLayout,
+      },
+    };
+  }
+
+  if (tipo === 'FF_JK') {
+    return {
+      titulo: 'Estrutura em Portas Lógicas',
+      subtitulo: '2 Portas AND + 4 Portas NAND',
+      descricao:
+        'Duas portas AND combinam J com /Q e K com Q (realimentação das saídas), alimentando o latch NAND sincronizado por CLK — permitindo Set, Reset, Manter e Toggle (J=K=1).',
+      pecas: [
+        { ref: 'InJ', tipo: 'NO', rotulo: 'Entrada J', valor: 'J' },
+        { ref: 'InK', tipo: 'NO', rotulo: 'Entrada K', valor: 'K' },
+        { ref: 'A1', tipo: 'AND', rotulo: 'AND 1 (J · /Q)', valor: 'CMOS' },
+        { ref: 'A2', tipo: 'AND', rotulo: 'AND 2 (K · Q)', valor: 'CMOS' },
+        ...basePecas,
+      ],
+      ligacoes: [
+        ['InJ.p', 'A1.a'],
+        ['OutQn.p', 'A1.b'],
+        ['InK.p', 'A2.b'],
+        ['OutQ.p', 'A2.a'],
+        ['A1.y', 'N1.a'],
+        ['A2.y', 'N2.b'],
+        ...baseLigacoes,
+      ],
+      entradas: ['InJ.p', 'InCLK.p', 'InK.p'],
+      saidas: ['OutQ.p', 'OutQn.p'],
+      mapeamentoPinos: {
+        j: { ref: 'InJ', pino: 'p' },
+        clk: { ref: 'InCLK', pino: 'p' },
+        k: { ref: 'InK', pino: 'p' },
+        q: { ref: 'OutQ', pino: 'p' },
+        qn: { ref: 'OutQn', pino: 'p' },
+      },
+      layoutRelativo: {
+        InJ: { dx: -300, dy: -80 },
+        InK: { dx: -300, dy: 80 },
+        A1: { dx: -200, dy: -80 },
+        A2: { dx: -200, dy: 80 },
+        ...baseLayout,
+      },
+    };
+  }
+
+  // FF_T
+  return {
+    titulo: 'Estrutura em Portas Lógicas',
+    subtitulo: '2 Portas AND + 4 Portas NAND (Toggle)',
+    descricao:
+      'A entrada T é combinada com /Q e Q pelas duas portas AND e ligada ao latch NAND sincronizado por CLK: quando T=1, o estado alterna (toggle); quando T=0, mantém Q.',
+    pecas: [
+      { ref: 'InT', tipo: 'NO', rotulo: 'Entrada T (Toggle)', valor: 'T' },
+      { ref: 'A1', tipo: 'AND', rotulo: 'AND 1 (T · /Q)', valor: 'CMOS' },
+      { ref: 'A2', tipo: 'AND', rotulo: 'AND 2 (T · Q)', valor: 'CMOS' },
+      ...basePecas,
+    ],
+    ligacoes: [
+      ['InT.p', 'A1.a'],
+      ['InT.p', 'A2.b'],
+      ['OutQn.p', 'A1.b'],
+      ['OutQ.p', 'A2.a'],
+      ['A1.y', 'N1.a'],
+      ['A2.y', 'N2.b'],
+      ...baseLigacoes,
+    ],
+    entradas: ['InT.p', 'InCLK.p'],
+    saidas: ['OutQ.p', 'OutQn.p'],
+    mapeamentoPinos: {
+      t: { ref: 'InT', pino: 'p' },
+      clk: { ref: 'InCLK', pino: 'p' },
+      q: { ref: 'OutQ', pino: 'p' },
+      qn: { ref: 'OutQn', pino: 'p' },
+    },
+    layoutRelativo: {
+      InT: { dx: -300, dy: 0 },
+      A1: { dx: -200, dy: -80 },
+      A2: { dx: -200, dy: 80 },
+      ...baseLayout,
+    },
+  };
+}
+
+function criarReceitaFlipFlopTransistores(tipo) {
+  const nomes = {
+    FF_D: { in1: 'InD', rot1: 'Entrada D', pino1: 'd' },
+    FF_T: { in1: 'InT', rot1: 'Entrada T', pino1: 't' },
+    FF_JK: { in1: 'InJ', rot1: 'Entrada J', pino1: 'j', in2: 'InK', rot2: 'Entrada K', pino2: 'k' },
+    FF_SR: { in1: 'InS', rot1: 'Entrada S', pino1: 's', in2: 'InR', rot2: 'Entrada R', pino2: 'r' },
+  }[tipo];
+
+  const pecas = [
+    { ref: 'V1', tipo: 'BATERIA', rotulo: 'Alimentação interna Vcc', valor: '5 V', propriedades: { tensao: 5 }, rotacao: 90 },
+    { ref: 'VCC', tipo: 'NO', rotulo: 'Barramento Vcc', valor: '+5 V' },
+    { ref: 'GNDFF', tipo: 'NO', rotulo: 'Referência GND', valor: '0 V' },
+    { ref: 'RC1', tipo: 'RESISTOR', rotulo: 'Resistor de coletor Q1', valor: '1 kΩ', propriedades: { resistencia: 1000 }, rotacao: 90 },
+    { ref: 'RC2', tipo: 'RESISTOR', rotulo: 'Resistor de coletor Q2', valor: '1 kΩ', propriedades: { resistencia: 1000 }, rotacao: 90 },
+    { ref: 'Q1', tipo: 'TRANSISTOR_NPN', rotulo: 'Transistor Biestável Q1', valor: 'NPN β=100' },
+    { ref: 'Q2', tipo: 'TRANSISTOR_NPN', rotulo: 'Transistor Biestável Q2', valor: 'NPN β=100' },
+    { ref: 'RF1', tipo: 'RESISTOR', rotulo: 'Realimentação Q1 → Base Q2', valor: '10 kΩ', propriedades: { resistencia: 10000 } },
+    { ref: 'RF2', tipo: 'RESISTOR', rotulo: 'Realimentação Q2 → Base Q1', valor: '10 kΩ', propriedades: { resistencia: 10000 } },
+    { ref: 'RB1', tipo: 'RESISTOR', rotulo: 'Resistor de entrada 1', valor: '4,7 kΩ', propriedades: { resistencia: 4700 } },
+    { ref: 'RB2', tipo: 'RESISTOR', rotulo: 'Resistor de entrada 2', valor: '4,7 kΩ', propriedades: { resistencia: 4700 } },
+    { ref: 'RCLK', tipo: 'RESISTOR', rotulo: 'Resistor de Clock', valor: '10 kΩ', propriedades: { resistencia: 10000 } },
+    { ref: 'InCLK', tipo: 'NO', rotulo: 'Entrada CLK', valor: 'Clock' },
+    { ref: nomes.in1, tipo: 'NO', rotulo: nomes.rot1, valor: nomes.pino1.toUpperCase() },
+    ...(nomes.in2 ? [{ ref: nomes.in2, tipo: 'NO', rotulo: nomes.rot2, valor: nomes.pino2.toUpperCase() }] : []),
+    { ref: 'OutQ', tipo: 'NO', rotulo: 'Saída Q', valor: 'Q' },
+    { ref: 'OutQn', tipo: 'NO', rotulo: 'Saída /Q', valor: '/Q' },
+  ];
+
+  const ligacoes = [
+    // Alimentação e terra do par biestável
+    ['V1.p1', 'VCC.p'],
+    ['VCC.p', 'RC1.p1'],
+    ['VCC.p', 'RC2.p1'],
+    ['RC1.p2', 'Q1.c'],
+    ['RC2.p2', 'Q2.c'],
+    ['Q1.e', 'GNDFF.p'],
+    ['Q2.e', 'GNDFF.p'],
+    ['GNDFF.p', 'V1.p2'],
+    // Saídas complementares nos coletores
+    ['Q1.c', 'OutQn.p'],
+    ['Q2.c', 'OutQ.p'],
+    // Realimentação cruzada (célula de memória biestável)
+    ['Q1.c', 'RF1.p1'],
+    ['RF1.p2', 'Q2.b'],
+    ['Q2.c', 'RF2.p1'],
+    ['RF2.p2', 'Q1.b'],
+    // Acoplamento de entradas e clock às bases
+    [`${nomes.in1}.p`, 'RB1.p1'],
+    ['RB1.p2', 'Q1.b'],
+    [nomes.in2 ? `${nomes.in2}.p` : `${nomes.in1}.p`, 'RB2.p1'],
+    ['RB2.p2', 'Q2.b'],
+    ['InCLK.p', 'RCLK.p1'],
+    ['RCLK.p2', 'Q1.b'],
+  ];
+
+  const mapeamentoPinos = {
+    [nomes.pino1]: { ref: nomes.in1, pino: 'p' },
+    ...(nomes.in2 ? { [nomes.pino2]: { ref: nomes.in2, pino: 'p' } } : {}),
+    clk: { ref: 'InCLK', pino: 'p' },
+    q: { ref: 'OutQ', pino: 'p' },
+    qn: { ref: 'OutQn', pino: 'p' },
+  };
+
+  return {
+    titulo: 'Estrutura em Transistores (BJT)',
+    subtitulo: 'Biestável Discreto com 2 Transistores NPN',
+    descricao:
+      'Célula fundamental de memória (multivibrador biestável): dois transistores NPN (Q1 e Q2) em realimentação cruzada por resistores de 10 kΩ mantêm um transistor saturado e o outro em corte, gerando Q e /Q complementares.',
+    pecas,
+    ligacoes,
+    entradas: [
+      `${nomes.in1}.p`,
+      'InCLK.p',
+      ...(nomes.in2 ? [`${nomes.in2}.p`] : []),
+    ],
+    saidas: ['OutQ.p', 'OutQn.p'],
+    mapeamentoPinos,
+    layoutRelativo: {
+      V1: { dx: -260, dy: -150, rotacao: 90 },
+      VCC: { dx: 0, dy: -170 },
+      RC1: { dx: -90, dy: -90, rotacao: 90 },
+      RC2: { dx: 90, dy: -90, rotacao: 90 },
+      Q1: { dx: -90, dy: 40 },
+      Q2: { dx: 90, dy: 40 },
+      RF1: { dx: 0, dy: -20 },
+      RF2: { dx: 0, dy: 80 },
+      RB1: { dx: -210, dy: -20 },
+      RB2: { dx: -210, dy: 90 },
+      RCLK: { dx: -210, dy: 35 },
+      [nomes.in1]: { dx: -300, dy: -20 },
+      InCLK: { dx: -300, dy: 35 },
+      ...(nomes.in2 ? { [nomes.in2]: { dx: -300, dy: 90 } } : {}),
+      GNDFF: { dx: 0, dy: 160 },
+      OutQ: { dx: 220, dy: -30 },
+      OutQn: { dx: 220, dy: 60 },
+    },
+  };
+}
+
+function criarReceitaFlipFlop(tipo) {
+  const rotulo = CATALOGO[tipo]?.rotulo || tipo;
+  return {
+    titulo: rotulo,
+    didatica: criarReceitaFlipFlopPortas(tipo),
+    industrial: criarReceitaFlipFlopTransistores(tipo),
+  };
+}
+
 function receitasDoComponente(componente) {
   if (componente.tipo === 'DISPLAY_7SEG') {
     return criarReceitaDisplay(
@@ -801,6 +1089,9 @@ function receitasDoComponente(componente) {
   }
   if (componente.tipo === 'CI_GENERICO') {
     return criarReceitaCiGenerico(componente.propriedades?.funcao);
+  }
+  if (TIPOS_FLIPFLOP.has(componente.tipo)) {
+    return criarReceitaFlipFlop(componente.tipo);
   }
   return RECEITAS_MONTAGEM[componente.tipo];
 }
@@ -1109,6 +1400,134 @@ export function desenharPreviaOpcao(canvasEl, opcao, tipoPorta, componente) {
   ctx.restore();
 
   const cy = h / 2;
+
+  if (TIPOS_FLIPFLOP.has(tipoPorta)) {
+    const ehPortas = opcao.subtitulo?.includes('Portas');
+    ctx.save();
+    if (ehPortas) {
+      // Prévia esquemática: 4 portas NAND com realimentação cruzada
+      const fakeN1 = { tipo: 'NAND', x: 54, y: 46, rotacao: 0, propriedades: {}, dimensoes: { w: 46, h: 30 } };
+      const fakeN2 = { tipo: 'NAND', x: 54, y: 134, rotacao: 0, propriedades: {}, dimensoes: { w: 46, h: 30 } };
+      const fakeN3 = { tipo: 'NAND', x: 138, y: 46, rotacao: 0, propriedades: {}, dimensoes: { w: 46, h: 30 } };
+      const fakeN4 = { tipo: 'NAND', x: 138, y: 134, rotacao: 0, propriedades: {}, dimensoes: { w: 46, h: 30 } };
+
+      ctx.strokeStyle = '#374151';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      // Saídas N1→N3 e N2→N4
+      ctx.moveTo(100, 61);
+      ctx.lineTo(138, 54);
+      ctx.moveTo(100, 149);
+      ctx.lineTo(138, 156);
+      // Realimentação cruzada (X)
+      ctx.moveTo(186, 61);
+      ctx.lineTo(202, 61);
+      ctx.moveTo(192, 61);
+      ctx.lineTo(192, 92);
+      ctx.lineTo(124, 126);
+      ctx.lineTo(124, 142);
+      ctx.lineTo(138, 142);
+      ctx.moveTo(186, 149);
+      ctx.lineTo(202, 149);
+      ctx.moveTo(192, 149);
+      ctx.lineTo(192, 118);
+      ctx.lineTo(124, 84);
+      ctx.lineTo(124, 68);
+      ctx.lineTo(138, 68);
+      // Entradas e CLK
+      ctx.moveTo(26, 54);
+      ctx.lineTo(54, 54);
+      ctx.moveTo(26, 156);
+      ctx.lineTo(54, 156);
+      ctx.moveTo(26, 105);
+      ctx.lineTo(42, 105);
+      ctx.lineTo(42, 68);
+      ctx.lineTo(54, 68);
+      ctx.moveTo(42, 105);
+      ctx.lineTo(42, 142);
+      ctx.lineTo(54, 142);
+      ctx.stroke();
+
+      for (const n of [fakeN1, fakeN2, fakeN3, fakeN4]) {
+        desenharComponente(ctx, n, n.x, n.y, 0.72);
+      }
+
+      ctx.fillStyle = '#009C3B';
+      ctx.font = '700 9px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Q', 206, 64);
+      ctx.fillText('/Q', 206, 152);
+      ctx.fillStyle = '#374151';
+      ctx.textAlign = 'right';
+      ctx.fillText(tipoPorta === 'FF_D' ? 'D' : tipoPorta === 'FF_T' ? 'T' : tipoPorta === 'FF_JK' ? 'J' : 'S', 22, 57);
+      ctx.fillText('CLK', 24, 108);
+      ctx.fillText(tipoPorta === 'FF_D' ? '/D' : tipoPorta === 'FF_T' ? 'T' : tipoPorta === 'FF_JK' ? 'K' : 'R', 22, 159);
+    } else {
+      // Prévia esquemática: multivibrador biestável com 2 transistores NPN cruzados
+      ctx.strokeStyle = '#374151';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      // Barramento Vcc no topo
+      ctx.moveTo(64, 30);
+      ctx.lineTo(176, 30);
+      ctx.moveTo(78, 30);
+      ctx.lineTo(78, 100);
+      ctx.moveTo(162, 30);
+      ctx.lineTo(162, 100);
+      // Emissores ao GND
+      ctx.moveTo(78, 145);
+      ctx.lineTo(78, 184);
+      ctx.lineTo(162, 184);
+      ctx.lineTo(162, 145);
+      // Realimentação cruzada (X)
+      ctx.moveTo(78, 92);
+      ctx.lineTo(148, 130);
+      ctx.moveTo(162, 92);
+      ctx.lineTo(92, 130);
+      // Saídas Q e /Q
+      ctx.moveTo(162, 92);
+      ctx.lineTo(200, 92);
+      ctx.moveTo(78, 92);
+      ctx.lineTo(42, 92);
+      ctx.stroke();
+
+      // Resistores de coletor
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#2b2b2b';
+      ctx.fillRect(72, 46, 12, 28);
+      ctx.strokeRect(72, 46, 12, 28);
+      ctx.fillRect(156, 46, 12, 28);
+      ctx.strokeRect(156, 46, 12, 28);
+
+      // Círculos de Q1 e Q2
+      for (const [qx, rot] of [[78, 'Q1'], [162, 'Q2']]) {
+        ctx.beginPath();
+        ctx.arc(qx, 124, 17, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#2b2b2b';
+        ctx.stroke();
+        ctx.fillStyle = '#111827';
+        ctx.font = '700 9px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(rot, qx, 127);
+      }
+
+      ctx.fillStyle = '#dc2626';
+      ctx.font = '700 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Vcc (+5 V)', 120, 21);
+      ctx.fillStyle = '#374151';
+      ctx.fillText('GND', 120, 198);
+      ctx.fillStyle = '#009C3B';
+      ctx.textAlign = 'left';
+      ctx.fillText('Q', 204, 95);
+      ctx.textAlign = 'right';
+      ctx.fillText('/Q', 38, 95);
+    }
+    ctx.restore();
+    return;
+  }
 
   if (tipoPorta === 'DISPLAY_7SEG') {
     const resistencia = opcao.subtitulo?.includes('470') ? '470' : '330';
@@ -2012,6 +2431,12 @@ export function executarTrazerAoProjeto(componente, modo, estado, aoFinalizar, a
       NC7: posicao(80, 120),
       NC8: posicao(130, 100),
     };
+  } else if (receita.layoutRelativo) {
+    const mapaRel = {};
+    for (const [ref, pt] of Object.entries(receita.layoutRelativo)) {
+      mapaRel[ref] = posicao(pt.dx, pt.dy, pt.rotacao ?? 0);
+    }
+    posicoesRelativas[modo] = mapaRel;
   }
 
   const layoutEspecifico = MAPA_LAYOUT[tipo]?.[modo] || {};

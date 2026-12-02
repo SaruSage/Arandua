@@ -14,6 +14,8 @@ import { rotearFios } from './roteamento.js';
 import { esquemaIndustrial, rotaEntradaOrtogonal, rotaSaidaOrtogonal } from './montagem.js';
 
 export const CATEGORIAS_EXEMPLOS = [
+  { id: 'comuns', rotulo: 'Circuitos Comuns', icone: '🔌' },
+  { id: 'flipflops', rotulo: 'Flip-Flops', icone: '🔁' },
   { id: 'somas', rotulo: 'Somas de Portas Lógicas', icone: '➕' },
   { id: 'industrial', rotulo: 'Construção Industrial (BJT)', icone: '🏭' },
   { id: 'didatica', rotulo: 'Demonstração Didática (Chaves)', icone: '💡' },
@@ -115,7 +117,404 @@ function exemploIndustrialPorta(tipo) {
   };
 }
 
+/* ================= EXEMPLOS COM FLIP-FLOPS ================= */
+
+/**
+ * Exemplo de um único flip-flop: chaves de dados e de clock à esquerda,
+ * LEDs de Q (verde) e /Q (vermelho) à direita. Feche a chave CLK para gerar uma
+ * borda de subida (0→1); abri-la gera a borda de descida.
+ */
+function exemploFlipFlopSimples({ id, tipoFF, titulo, badge, descricao, tabela, entradas }) {
+  const componentes = [
+    { ref: 'bat', tipo: 'BATERIA', x: 80, y: 260, rotacao: 90, propriedades: { tensao: 5 }, nomeCustom: 'Vcc 5V' },
+    { ref: 'ff', tipo: tipoFF, x: 528, y: 218, nomeCustom: titulo.split(' (')[0] },
+    { ref: 'clk', tipo: 'CHAVE', x: 280, y: 243, propriedades: { fechada: false }, nomeCustom: 'CLK' },
+    { ref: 'rQ', tipo: 'RESISTOR', x: 690, y: 170, propriedades: { resistencia: 220 }, nomeCustom: '220 Ω' },
+    { ref: 'ledQ', tipo: 'LED', x: 820, y: 170, propriedades: { cor: '#34C759' }, nomeCustom: 'Saída Q' },
+    { ref: 'rQn', tipo: 'RESISTOR', x: 690, y: 330, propriedades: { resistencia: 220 }, nomeCustom: '220 Ω' },
+    { ref: 'ledQn', tipo: 'LED', x: 820, y: 330, propriedades: { cor: '#FF3B30' }, nomeCustom: 'Saída /Q' },
+  ];
+  const ligacoes = [
+    ['bat.p1', 'clk.p1', '#FF3B30'],
+    ['clk.p2', 'ff.clk', '#007AFF'],
+    ['ff.q', 'rQ.p1', '#34C759'],
+    ['rQ.p2', 'ledQ.p1', '#34C759'],
+    ['ff.qn', 'rQn.p1', '#FF3B30'],
+    ['rQn.p2', 'ledQn.p1', '#FF3B30'],
+    ['ledQ.p2', 'ledQn.p2', '#111827'],
+    ['ledQn.p2', 'bat.p2', '#111827'],
+  ];
+
+  entradas.forEach((entrada, indice) => {
+    const ref = `in${indice + 1}`;
+    componentes.push({
+      ref,
+      tipo: 'CHAVE',
+      x: 280,
+      y: indice === 0 ? 143 : 343,
+      propriedades: { fechada: false },
+      nomeCustom: entrada.nome,
+    });
+    ligacoes.push(['bat.p1', `${ref}.p1`, '#FF3B30']);
+    ligacoes.push([`${ref}.p2`, `ff.${entrada.pino}`, '#00C7BE']);
+  });
+
+  return { id, categoria: 'flipflops', titulo, badge, descricao, tabela, componentes, ligacoes };
+}
+
+/**
+ * Cadeia de 3 flip-flops: contador assíncrono (T com /Q → CLK) ou
+ * registrador de deslocamento (D com Q → D e clock compartilhado).
+ */
+function exemploFlipFlopCadeia({ id, modo, titulo, badge, descricao, tabela }) {
+  const contador = modo === 'contador';
+  const tipoFF = contador ? 'FF_T' : 'FF_D';
+  const centros = [380, 620, 860];
+
+  const componentes = [
+    { ref: 'bat', tipo: 'BATERIA', x: 60, y: 300, rotacao: 90, propriedades: { tensao: 5 }, nomeCustom: 'Vcc 5V' },
+    { ref: 'clk', tipo: 'CHAVE', x: 140, y: 243, propriedades: { fechada: false }, nomeCustom: 'CLK' },
+  ];
+  const ligacoes = [
+    ['bat.p1', 'clk.p1', '#FF3B30'],
+  ];
+
+  centros.forEach((cx, i) => {
+    componentes.push(
+      { ref: `ff${i}`, tipo: tipoFF, x: cx - 32, y: 218, nomeCustom: contador ? `Bit Q${i}` : `Estágio ${i + 1}` },
+      { ref: `r${i}`, tipo: 'RESISTOR', x: cx - 20, y: 380, propriedades: { resistencia: 220 }, nomeCustom: '220 Ω' },
+      { ref: `led${i}`, tipo: 'LED', x: cx + 70, y: 380, propriedades: { cor: contador ? '#34C759' : '#FFCC00' }, nomeCustom: contador ? `Q${i}` : `Saída ${i + 1}` },
+    );
+    ligacoes.push(
+      [`ff${i}.q`, `r${i}.p1`, '#34C759'],
+      [`r${i}.p2`, `led${i}.p1`, '#34C759'],
+    );
+    if (i > 0) ligacoes.push([`led${i - 1}.p2`, `led${i}.p2`, '#111827']);
+  });
+  ligacoes.push(['led2.p2', 'bat.p2', '#111827']);
+
+  if (contador) {
+    // T = 1 em todos os estágios; /Q de cada estágio dispara o seguinte
+    componentes.push({ ref: 'vcc', tipo: 'NO', x: 200, y: 130, nomeCustom: 'Vcc' });
+    ligacoes.push(['bat.p1', 'vcc.p', '#FF3B30']);
+    centros.forEach((_, i) => ligacoes.push(['vcc.p', `ff${i}.t`, '#FF3B30']));
+    ligacoes.push(['clk.p2', 'ff0.clk', '#007AFF']);
+    ligacoes.push(['ff0.qn', 'ff1.clk', '#007AFF']);
+    ligacoes.push(['ff1.qn', 'ff2.clk', '#007AFF']);
+  } else {
+    // Dado serial entra no primeiro estágio; cada Q alimenta o D seguinte
+    componentes.push(
+      { ref: 'din', tipo: 'CHAVE', x: 140, y: 143, propriedades: { fechada: false }, nomeCustom: 'Dado (D)' },
+      { ref: 'nclk', tipo: 'NO', x: 220, y: 440, nomeCustom: 'CLK' },
+    );
+    ligacoes.push(['bat.p1', 'din.p1', '#FF3B30']);
+    ligacoes.push(['din.p2', 'ff0.d', '#00C7BE']);
+    ligacoes.push(['ff0.q', 'ff1.d', '#00C7BE']);
+    ligacoes.push(['ff1.q', 'ff2.d', '#00C7BE']);
+    ligacoes.push(['clk.p2', 'nclk.p', '#007AFF']);
+    centros.forEach((_, i) => ligacoes.push(['nclk.p', `ff${i}.clk`, '#007AFF']));
+  }
+
+  return { id, categoria: 'flipflops', titulo, badge, descricao, tabela, componentes, ligacoes };
+}
+
+const EXEMPLOS_FLIPFLOPS = [
+  exemploFlipFlopSimples({
+    id: 'ff-d-memoria',
+    tipoFF: 'FF_D',
+    titulo: 'Flip-Flop D (Memória de 1 bit)',
+    badge: 'Memória Sequencial',
+    descricao:
+      'Guarda 1 bit. Ajuste a chave D e feche a chave CLK (borda de subida): Q copia o valor de D e o mantém, mesmo que D mude depois. /Q é sempre o inverso de Q.',
+    tabela: [
+      { clk: '↑', d: '0', q: '0' },
+      { clk: '↑', d: '1', q: '1' },
+      { clk: 'sem borda', d: 'X', q: 'mantém' },
+    ],
+    entradas: [{ pino: 'd', nome: 'Dado (D)' }],
+  }),
+
+  exemploFlipFlopSimples({
+    id: 'ff-t-toggle',
+    tipoFF: 'FF_T',
+    titulo: 'Flip-Flop T (Toggle)',
+    badge: 'Divisor por 2',
+    descricao:
+      'Com T = 1 (chave fechada), cada borda de subida do clock inverte Q: a saída muda a cada 2 bordas, dividindo a frequência por 2. Com T = 0, o estado é mantido.',
+    tabela: [
+      { clk: '↑', t: '0', q: 'mantém' },
+      { clk: '↑', t: '1', q: 'inverte' },
+    ],
+    entradas: [{ pino: 't', nome: 'Toggle (T)' }],
+  }),
+
+  exemploFlipFlopSimples({
+    id: 'ff-jk',
+    tipoFF: 'FF_JK',
+    titulo: 'Flip-Flop JK',
+    badge: 'Universal',
+    descricao:
+      'O flip-flop mais versátil: J=1,K=0 liga (Q=1); J=0,K=1 desliga (Q=0); J=K=0 mantém; J=K=1 inverte a cada borda de subida. Teste as quatro combinações fechando CLK.',
+    tabela: [
+      { j: '0', k: '0', q: 'mantém' },
+      { j: '0', k: '1', q: '0' },
+      { j: '1', k: '0', q: '1' },
+      { j: '1', k: '1', q: 'inverte' },
+    ],
+    entradas: [{ pino: 'j', nome: 'J' }, { pino: 'k', nome: 'K' }],
+  }),
+
+  exemploFlipFlopSimples({
+    id: 'ff-sr',
+    tipoFF: 'FF_SR',
+    titulo: 'Flip-Flop SR (Set/Reset)',
+    badge: 'Set / Reset Síncrono',
+    descricao:
+      'S=1 coloca Q em 1 (Set) e R=1 coloca Q em 0 (Reset), sempre na borda de subida do clock. S=R=0 mantém o estado e S=R=1 é proibido (o simulador mantém o estado).',
+    tabela: [
+      { s: '0', r: '0', q: 'mantém' },
+      { s: '0', r: '1', q: '0' },
+      { s: '1', r: '0', q: '1' },
+      { s: '1', r: '1', q: 'proibido' },
+    ],
+    entradas: [{ pino: 's', nome: 'Set (S)' }, { pino: 'r', nome: 'Reset (R)' }],
+  }),
+
+  exemploFlipFlopCadeia({
+    id: 'contador-assincrono-3bits',
+    modo: 'contador',
+    titulo: 'Contador Assíncrono de 3 bits',
+    badge: 'Contador (0 a 7)',
+    descricao:
+      'Três flip-flops T (com T=1) em cascata: a saída /Q de cada estágio dispara o próximo. Cada fechamento da chave CLK soma 1 à contagem binária Q2 Q1 Q0 (os LEDs mostram Q0, Q1 e Q2 da esquerda para a direita) e, após 7, volta a 0.',
+    tabela: [
+      { pulso: '0', q2: '0', q1: '0', q0: '0' },
+      { pulso: '1', q2: '0', q1: '0', q0: '1' },
+      { pulso: '2', q2: '0', q1: '1', q0: '0' },
+      { pulso: '3', q2: '0', q1: '1', q0: '1' },
+      { pulso: '4', q2: '1', q1: '0', q0: '0' },
+      { pulso: '5', q2: '1', q1: '0', q0: '1' },
+      { pulso: '6', q2: '1', q1: '1', q0: '0' },
+      { pulso: '7', q2: '1', q1: '1', q0: '1' },
+    ],
+  }),
+
+  exemploFlipFlopCadeia({
+    id: 'registrador-deslocamento-3bits',
+    modo: 'registrador',
+    titulo: 'Registrador de Deslocamento de 3 bits',
+    badge: 'Shift Register (SIPO)',
+    descricao:
+      'Três flip-flops D com clock compartilhado: a cada borda de subida o bit da chave Dado entra no primeiro estágio e os bits anteriores avançam um estágio. Defina o dado, feche CLK e veja o bit "caminhar" pelos LEDs.',
+    tabela: [
+      { clk: '1º', e1: 'D', e2: '—', e3: '—' },
+      { clk: '2º', e1: 'D', e2: 'D(ant.)', e3: '—' },
+      { clk: '3º', e1: 'D', e2: 'D(ant.)', e3: 'D(ant. 2)' },
+    ],
+  }),
+];
+
 export const EXEMPLOS_CIRCUITOS = [
+  ...EXEMPLOS_FLIPFLOPS,
+
+  /* ================= CIRCUITOS COMUNS (FONTES DE ALIMENTAÇÃO) ================= */
+  {
+    id: 'fonte-meia-onda',
+    categoria: 'comuns',
+    titulo: 'Fonte Retificadora de Meia Onda',
+    badge: 'Fonte AC → DC',
+    descricao:
+      'Converte 127 Vef (60 Hz) para ~18 Vp no transformador (100:10) e usa 1 diodo para deixar passar apenas o semiciclo positivo. Abra o osciloscópio do medidor para ver a retificação de meia onda.',
+    componentes: [
+      { ref: 'ac', tipo: 'FONTE_AC', x: 80, y: 215, rotacao: 90, propriedades: { amplitude: 179.6, frequencia: 60 }, nomeCustom: '127 Vef 60Hz' },
+      { ref: 'trafo', tipo: 'TRANSFORMADOR', x: 200, y: 182, propriedades: { espirasPrimario: 100, espirasSecundario: 10 }, nomeCustom: 'Trafo 10:1' },
+      { ref: 'd1', tipo: 'DIODO', x: 400, y: 193, nomeCustom: 'D1' },
+      { ref: 'noPos', tipo: 'NO', x: 490, y: 196, nomeCustom: 'V+' },
+      { ref: 'rCarga', tipo: 'RESISTOR', x: 560, y: 191, propriedades: { resistencia: 1000 }, nomeCustom: '1 kΩ' },
+      { ref: 'led', tipo: 'LED', x: 680, y: 245, rotacao: 90, propriedades: { cor: '#34C759' }, nomeCustom: 'Carga LED' },
+      { ref: 'noNeg', tipo: 'NO', x: 490, y: 310, nomeCustom: 'V−' },
+      {
+        ref: 'med',
+        tipo: 'MEDIDOR',
+        x: 428,
+        y: 36,
+        propriedades: {
+          pontaVermelha: { x: 500, y: 206 },
+          pontaPreta: { x: 500, y: 320 },
+        },
+        nomeCustom: 'Saída DC',
+      },
+    ],
+    ligacoes: [
+      ['ac.p1', 'trafo.p1', '#e05a5a', [{ x: 100, y: 206 }]],
+      ['ac.p2', 'trafo.p2', '#2b2b2b', [{ x: 100, y: 254 }]],
+      ['trafo.s1', 'd1.p1', '#e05a5a'],
+      ['d1.p2', 'noPos.p', '#e05a5a'],
+      ['noPos.p', 'rCarga.p1', '#e05a5a'],
+      ['rCarga.p2', 'led.p1', '#34C759', [{ x: 700, y: 206 }]],
+      ['led.p2', 'noNeg.p', '#2b2b2b', [{ x: 700, y: 320 }]],
+      ['noNeg.p', 'trafo.s2', '#2b2b2b', [{ x: 328, y: 320 }]],
+    ],
+  },
+
+  {
+    id: 'fonte-onda-completa',
+    categoria: 'comuns',
+    titulo: 'Fonte com Ponte de Diodos (Onda Completa)',
+    badge: 'Ponte de Graetz',
+    descricao:
+      'Usa 4 diodos em ponte de Graetz após o transformador 10:1 para aproveitar os dois semiciclos da rede AC. O LED permanece aceso nos dois semiciclos e o osciloscópio mostra a onda completa pulsante (120 Hz).',
+    componentes: [
+      { ref: 'ac', tipo: 'FONTE_AC', x: 60, y: 215, rotacao: 90, propriedades: { amplitude: 179.6, frequencia: 60 }, nomeCustom: '127 Vef 60Hz' },
+      { ref: 'trafo', tipo: 'TRANSFORMADOR', x: 170, y: 182, propriedades: { espirasPrimario: 100, espirasSecundario: 10 }, nomeCustom: 'Trafo 10:1' },
+      { ref: 'noS1', tipo: 'NO', x: 470, y: 130 },
+      { ref: 'noS2', tipo: 'NO', x: 470, y: 310 },
+      { ref: 'noNeg', tipo: 'NO', x: 380, y: 220, nomeCustom: 'V−' },
+      { ref: 'noPos', tipo: 'NO', x: 560, y: 220, nomeCustom: 'V+' },
+      { ref: 'd1', tipo: 'DIODO', x: 505, y: 172, rotacao: 45, nomeCustom: 'D1' },
+      { ref: 'd2', tipo: 'DIODO', x: 505, y: 262, rotacao: 315, nomeCustom: 'D2' },
+      { ref: 'd3', tipo: 'DIODO', x: 415, y: 172, rotacao: 315, nomeCustom: 'D3' },
+      { ref: 'd4', tipo: 'DIODO', x: 415, y: 262, rotacao: 45, nomeCustom: 'D4' },
+      { ref: 'sw', tipo: 'CHAVE', x: 640, y: 213, propriedades: { fechada: true }, nomeCustom: 'Chave' },
+      { ref: 'rCarga', tipo: 'RESISTOR', x: 740, y: 215, propriedades: { resistencia: 1000 }, nomeCustom: '1 kΩ' },
+      { ref: 'led', tipo: 'LED', x: 860, y: 280, rotacao: 90, propriedades: { cor: '#34C759' }, nomeCustom: 'Carga LED' },
+      { ref: 'noRet', tipo: 'NO', x: 650, y: 370 },
+      {
+        ref: 'med',
+        tipo: 'MEDIDOR',
+        x: 640,
+        y: 36,
+        propriedades: {
+          pontaVermelha: { x: 570, y: 230 },
+          pontaPreta: { x: 660, y: 380 },
+        },
+        nomeCustom: 'Saída Ponte',
+      },
+    ],
+    ligacoes: [
+      ['ac.p1', 'trafo.p1', '#e05a5a', [{ x: 80, y: 206 }]],
+      ['ac.p2', 'trafo.p2', '#2b2b2b', [{ x: 80, y: 254 }]],
+      ['trafo.s1', 'noS1.p', '#e05a5a', [{ x: 340, y: 206 }, { x: 340, y: 140 }]],
+      ['trafo.s2', 'noS2.p', '#2b2b2b', [{ x: 340, y: 254 }, { x: 340, y: 320 }]],
+      ['noS1.p', 'd1.p1', '#2b2b2b'],
+      ['d1.p2', 'noPos.p', '#e05a5a'],
+      ['noS2.p', 'd2.p1', '#2b2b2b'],
+      ['d2.p2', 'noPos.p', '#e05a5a'],
+      ['noNeg.p', 'd3.p1', '#2b2b2b'],
+      ['d3.p2', 'noS1.p', '#2b2b2b'],
+      ['noNeg.p', 'd4.p1', '#2b2b2b'],
+      ['d4.p2', 'noS2.p', '#2b2b2b'],
+      ['noPos.p', 'sw.p1', '#e05a5a'],
+      ['sw.p2', 'rCarga.p1', '#e05a5a'],
+      ['rCarga.p2', 'led.p1', '#34C759', [{ x: 880, y: 230 }]],
+      ['led.p2', 'noRet.p', '#2b2b2b', [{ x: 880, y: 380 }]],
+      ['noRet.p', 'noNeg.p', '#2b2b2b', [{ x: 390, y: 380 }]],
+    ],
+  },
+
+  {
+    id: 'fonte-dc-filtrada',
+    categoria: 'comuns',
+    titulo: 'Fonte DC Filtrada (Ponte + Capacitor)',
+    badge: 'Fonte Linear Completa',
+    descricao:
+      'Fonte de alimentação completa com transformador 10:1, ponte de diodos e capacitor eletrolítico de 470 µF em paralelo com a saída para filtrar o ripple e entregar tensão contínua estável ao LED.',
+    componentes: [
+      { ref: 'ac', tipo: 'FONTE_AC', x: 60, y: 215, rotacao: 90, propriedades: { amplitude: 179.6, frequencia: 60 }, nomeCustom: '127 Vef 60Hz' },
+      { ref: 'trafo', tipo: 'TRANSFORMADOR', x: 170, y: 182, propriedades: { espirasPrimario: 100, espirasSecundario: 10 }, nomeCustom: 'Trafo 10:1' },
+      { ref: 'noS1', tipo: 'NO', x: 470, y: 130 },
+      { ref: 'noS2', tipo: 'NO', x: 470, y: 310 },
+      { ref: 'noNeg', tipo: 'NO', x: 380, y: 220, nomeCustom: 'V−' },
+      { ref: 'noPos', tipo: 'NO', x: 560, y: 220, nomeCustom: 'V+' },
+      { ref: 'd1', tipo: 'DIODO', x: 505, y: 172, rotacao: 45, nomeCustom: 'D1' },
+      { ref: 'd2', tipo: 'DIODO', x: 505, y: 262, rotacao: 315, nomeCustom: 'D2' },
+      { ref: 'd3', tipo: 'DIODO', x: 415, y: 172, rotacao: 315, nomeCustom: 'D3' },
+      { ref: 'd4', tipo: 'DIODO', x: 415, y: 262, rotacao: 45, nomeCustom: 'D4' },
+      { ref: 'noCapPos', tipo: 'NO', x: 650, y: 220 },
+      { ref: 'cap', tipo: 'CAPACITOR', x: 642, y: 290, rotacao: 90, propriedades: { capacitancia: 470e-6, tensaoInicial: 0 }, nomeCustom: '470 µF' },
+      { ref: 'noCapNeg', tipo: 'NO', x: 650, y: 370 },
+      { ref: 'rCarga', tipo: 'RESISTOR', x: 740, y: 215, propriedades: { resistencia: 1000 }, nomeCustom: '1 kΩ' },
+      { ref: 'led', tipo: 'LED', x: 860, y: 280, rotacao: 90, propriedades: { cor: '#34C759' }, nomeCustom: 'Carga LED' },
+      {
+        ref: 'med',
+        tipo: 'MEDIDOR',
+        x: 640,
+        y: 36,
+        propriedades: {
+          pontaVermelha: { x: 660, y: 230 },
+          pontaPreta: { x: 660, y: 380 },
+        },
+        nomeCustom: 'Saída Filtrada',
+      },
+    ],
+    ligacoes: [
+      ['ac.p1', 'trafo.p1', '#e05a5a', [{ x: 80, y: 206 }]],
+      ['ac.p2', 'trafo.p2', '#2b2b2b', [{ x: 80, y: 254 }]],
+      ['trafo.s1', 'noS1.p', '#e05a5a', [{ x: 340, y: 206 }, { x: 340, y: 140 }]],
+      ['trafo.s2', 'noS2.p', '#2b2b2b', [{ x: 340, y: 254 }, { x: 340, y: 320 }]],
+      ['noS1.p', 'd1.p1', '#2b2b2b'],
+      ['d1.p2', 'noPos.p', '#e05a5a'],
+      ['noS2.p', 'd2.p1', '#2b2b2b'],
+      ['d2.p2', 'noPos.p', '#e05a5a'],
+      ['noNeg.p', 'd3.p1', '#2b2b2b'],
+      ['d3.p2', 'noS1.p', '#2b2b2b'],
+      ['noNeg.p', 'd4.p1', '#2b2b2b'],
+      ['d4.p2', 'noS2.p', '#2b2b2b'],
+      ['noPos.p', 'noCapPos.p', '#e05a5a'],
+      ['noCapPos.p', 'cap.p1', '#e05a5a'],
+      ['cap.p2', 'noCapNeg.p', '#2b2b2b'],
+      ['noCapPos.p', 'rCarga.p1', '#e05a5a'],
+      ['rCarga.p2', 'led.p1', '#34C759', [{ x: 880, y: 230 }]],
+      ['led.p2', 'noCapNeg.p', '#2b2b2b', [{ x: 880, y: 380 }]],
+      ['noCapNeg.p', 'noNeg.p', '#2b2b2b', [{ x: 390, y: 380 }]],
+    ],
+  },
+
+  {
+    id: 'fonte-center-tap-12v',
+    categoria: 'comuns',
+    titulo: 'Fonte 12-0-12 V com Derivação Central (2 Diodos)',
+    badge: 'Transformador 127/220 V',
+    descricao:
+      'Usa o transformador 127/220 V · 12-0-12 V com derivação central (Center-Tap) e apenas 2 diodos para retificação de onda completa, mais capacitor de 470 µF para estabilizar a saída DC.',
+    componentes: [
+      { ref: 'ac', tipo: 'FONTE_AC', x: 70, y: 205, rotacao: 90, propriedades: { amplitude: 179.6, frequencia: 60 }, nomeCustom: '127 Vef 60Hz' },
+      { ref: 'trafo', tipo: 'TRANSFORMADOR_TOMADA', x: 190, y: 184, nomeCustom: 'Trafo 12-0-12V' },
+      { ref: 'd1', tipo: 'DIODO', x: 400, y: 187, nomeCustom: 'D1' },
+      { ref: 'd2', tipo: 'DIODO', x: 400, y: 267, nomeCustom: 'D2' },
+      { ref: 'noPos', tipo: 'NO', x: 500, y: 190, nomeCustom: 'V+' },
+      { ref: 'cap', tipo: 'CAPACITOR', x: 492, y: 245, rotacao: 90, propriedades: { capacitancia: 470e-6, tensaoInicial: 0 }, nomeCustom: '470 µF' },
+      { ref: 'noGnd', tipo: 'NO', x: 500, y: 310, nomeCustom: '0 V' },
+      { ref: 'rCarga', tipo: 'RESISTOR', x: 580, y: 185, propriedades: { resistencia: 1000 }, nomeCustom: '1 kΩ' },
+      { ref: 'led', tipo: 'LED', x: 700, y: 245, rotacao: 90, propriedades: { cor: '#34C759' }, nomeCustom: 'Carga LED' },
+      {
+        ref: 'med',
+        tipo: 'MEDIDOR',
+        x: 470,
+        y: 26,
+        propriedades: {
+          pontaVermelha: { x: 510, y: 200 },
+          pontaPreta: { x: 510, y: 320 },
+        },
+        nomeCustom: 'Saída 12V DC',
+      },
+    ],
+    ligacoes: [
+      ['ac.p1', 'trafo.p127', '#e05a5a', [{ x: 90, y: 240 }]],
+      ['ac.p2', 'trafo.p0', '#2b2b2b', [{ x: 90, y: 200 }]],
+      ['trafo.s12a', 'd1.p1', '#e05a5a'],
+      ['trafo.s12b', 'd2.p1', '#e05a5a'],
+      ['d1.p2', 'noPos.p', '#e05a5a'],
+      ['d2.p2', 'noPos.p', '#e05a5a', [{ x: 470, y: 280 }, { x: 470, y: 200 }]],
+      ['noPos.p', 'cap.p1', '#e05a5a'],
+      ['cap.p2', 'noGnd.p', '#2b2b2b'],
+      ['trafo.s0', 'noGnd.p', '#2b2b2b', [{ x: 360, y: 240 }, { x: 360, y: 320 }]],
+      ['noPos.p', 'rCarga.p1', '#e05a5a'],
+      ['rCarga.p2', 'led.p1', '#34C759', [{ x: 720, y: 200 }]],
+      ['led.p2', 'noGnd.p', '#2b2b2b', [{ x: 720, y: 320 }]],
+    ],
+  },
+
   /* ================= SOMAS DE PORTAS LÓGICAS ================= */
   {
     id: 'meio-somador',
@@ -807,7 +1206,22 @@ export function carregarExemploCircuito(exemploId, estado, aoFinalizar, avisarTo
     if (cDef.rotacao) comp.rotacao = cDef.rotacao;
     if (cDef.nomeCustom) comp.nomeCustom = cDef.nomeCustom;
     if (cDef.propriedades) {
-      Object.assign(comp.propriedades, cDef.propriedades);
+      const props = { ...cDef.propriedades };
+      if (comp.tipo === 'MEDIDOR') {
+        if (props.pontaPreta) {
+          props.pontaPreta = {
+            x: props.pontaPreta.x + deslocamentoX,
+            y: props.pontaPreta.y,
+          };
+        }
+        if (props.pontaVermelha) {
+          props.pontaVermelha = {
+            x: props.pontaVermelha.x + deslocamentoX,
+            y: props.pontaVermelha.y,
+          };
+        }
+      }
+      Object.assign(comp.propriedades, props);
     }
     compsMapeados[cDef.ref] = comp;
   }
@@ -887,7 +1301,10 @@ export function carregarExemploCircuito(exemploId, estado, aoFinalizar, avisarTo
   }
 
   if (typeof avisarToast === 'function') {
-    avisarToast(`Exemplo "${exemplo.titulo}" carregado! Clique nas chaves para testar 0 e 1.`);
+    const dica = exemplo.categoria === 'comuns'
+      ? 'Clique em "Simular" e abra o osciloscópio do medidor para acompanhar o circuito.'
+      : 'Clique nas chaves para testar 0 e 1.';
+    avisarToast(`Exemplo "${exemplo.titulo}" carregado! ${dica}`);
   }
 
   if (typeof aoFinalizar === 'function') {
@@ -897,8 +1314,56 @@ export function carregarExemploCircuito(exemploId, estado, aoFinalizar, avisarTo
   return true;
 }
 
+const CHAVE_FAVORITOS_EXEMPLOS = 'eletronica:exemplos-favoritos';
+
+function normalizarBusca(texto) {
+  return String(texto || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function carregarFavoritosExemplos() {
+  try {
+    const bruto = localStorage.getItem(CHAVE_FAVORITOS_EXEMPLOS);
+    if (!bruto) return new Set();
+    const lista = JSON.parse(bruto);
+    return Array.isArray(lista) ? new Set(lista.filter((x) => typeof x === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function salvarFavoritosExemplos(favoritos) {
+  try {
+    localStorage.setItem(CHAVE_FAVORITOS_EXEMPLOS, JSON.stringify([...favoritos]));
+  } catch {
+    // silencioso em ambientes sem localStorage
+  }
+}
+
+export function filtrarExemplosPorTermo(termo) {
+  const busca = normalizarBusca(termo).trim();
+  if (!busca) return [...EXEMPLOS_CIRCUITOS];
+  return EXEMPLOS_CIRCUITOS.filter((ex) => {
+    const alvo = normalizarBusca(`${ex.titulo} ${ex.badge || ''} ${ex.descricao || ''}`);
+    return alvo.includes(busca);
+  });
+}
+
+function iconeEstrelaSvg(preenchida) {
+  return `
+    <svg width="16" height="16" viewBox="0 0 24 24"
+         fill="${preenchida ? 'currentColor' : 'none'}"
+         stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+    </svg>
+  `;
+}
+
 /**
- * Cria ou abre a modal de exemplos de portas lógicas e somadores.
+ * Cria ou abre a modal de exemplos de circuitos eletrônicos.
  */
 export function abrirModalExemplos(estado, aoFinalizar) {
   let modalExistente = document.getElementById('modal-exemplos-overlay');
@@ -911,7 +1376,12 @@ export function abrirModalExemplos(estado, aoFinalizar) {
   const modal = document.createElement('div');
   modal.className = 'modal-exemplos';
 
-  // Cabeçalho
+  const favoritos = carregarFavoritosExemplos();
+  let categoriaAtiva = CATEGORIAS_EXEMPLOS[0].id;
+  let modoFavoritos = false;
+  let termoBusca = '';
+
+  // Cabeçalho com título, barra de pesquisa e botão de favoritos (estrela)
   const cabecalho = document.createElement('div');
   cabecalho.className = 'modal-exemplos-cabecalho';
   cabecalho.innerHTML = `
@@ -921,25 +1391,109 @@ export function abrirModalExemplos(estado, aoFinalizar) {
         Escolha um circuito de exemplo completo, com componentes e alimentação para explorar a simulação.
       </p>
     </div>
+    <div class="modal-exemplos-acoes-topo">
+      <div class="modal-exemplos-busca-wrap">
+        <svg class="modal-exemplos-busca-icone" width="14" height="14" viewBox="0 0 24 24"
+             fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input type="search" class="modal-exemplos-busca"
+               placeholder="Pesquisar exemplo..."
+               aria-label="Pesquisar exemplo"
+               autocomplete="off">
+      </div>
+      <button type="button" class="modal-exemplos-btn-favoritos"
+              title="Abrir favoritos" aria-label="Abrir favoritos" aria-pressed="false">
+        ${iconeEstrelaSvg(false)}
+      </button>
+    </div>
     <button type="button" class="modal-exemplos-fechar" title="Fechar (Esc)">&times;</button>
   `;
 
-  // Barra de Categorias / Abas
+  const inputBusca = cabecalho.querySelector('.modal-exemplos-busca');
+  const btnFavoritosTopo = cabecalho.querySelector('.modal-exemplos-btn-favoritos');
+
+  // Barra de Categorias / Abas com setas laterais (sem scrollbar horizontal)
+  const abasWrap = document.createElement('div');
+  abasWrap.className = 'modal-exemplos-abas-wrap';
+
+  const btnSetaEsq = document.createElement('button');
+  btnSetaEsq.type = 'button';
+  btnSetaEsq.className = 'modal-exemplos-seta esquerda';
+  btnSetaEsq.title = 'Seleção anterior';
+  btnSetaEsq.setAttribute('aria-label', 'Seleção anterior');
+  btnSetaEsq.innerHTML = `
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="15 18 9 12 15 6"/>
+    </svg>
+  `;
+
   const abasNav = document.createElement('div');
   abasNav.className = 'modal-exemplos-abas';
 
-  let categoriaAtiva = 'somas';
+  const btnSetaDir = document.createElement('button');
+  btnSetaDir.type = 'button';
+  btnSetaDir.className = 'modal-exemplos-seta direita';
+  btnSetaDir.title = 'Próxima seleção';
+  btnSetaDir.setAttribute('aria-label', 'Próxima seleção');
+  btnSetaDir.innerHTML = `
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="9 18 15 12 9 6"/>
+    </svg>
+  `;
+
+  abasWrap.appendChild(btnSetaEsq);
+  abasWrap.appendChild(abasNav);
+  abasWrap.appendChild(btnSetaDir);
 
   const containerCards = document.createElement('div');
   containerCards.className = 'modal-exemplos-cards-container';
 
+  function atualizarBotaoFavoritosTopo() {
+    btnFavoritosTopo.classList.toggle('ativo', modoFavoritos);
+    btnFavoritosTopo.setAttribute('aria-pressed', String(modoFavoritos));
+    btnFavoritosTopo.title = modoFavoritos ? 'Voltar para categorias' : 'Abrir favoritos';
+    btnFavoritosTopo.innerHTML = iconeEstrelaSvg(modoFavoritos);
+  }
+
+  function atualizarSetas() {
+    const indice = CATEGORIAS_EXEMPLOS.findIndex((c) => c.id === categoriaAtiva);
+    btnSetaEsq.hidden = indice <= 0;
+    btnSetaDir.hidden = indice < 0 || indice >= CATEGORIAS_EXEMPLOS.length - 1;
+  }
+
   function renderizarCards() {
     containerCards.innerHTML = '';
-    const filtrados = EXEMPLOS_CIRCUITOS.filter((e) => e.categoria === categoriaAtiva);
+    const buscaLimpa = termoBusca.trim();
+    let filtrados;
+
+    if (buscaLimpa) {
+      filtrados = filtrarExemplosPorTermo(buscaLimpa);
+    } else if (modoFavoritos) {
+      filtrados = EXEMPLOS_CIRCUITOS.filter((e) => favoritos.has(e.id));
+    } else {
+      filtrados = EXEMPLOS_CIRCUITOS.filter((e) => e.categoria === categoriaAtiva);
+    }
+
+    if (filtrados.length === 0) {
+      const vazio = document.createElement('div');
+      vazio.className = 'modal-exemplos-vazio';
+      if (buscaLimpa) {
+        vazio.textContent = `Nenhum exemplo encontrado para "${buscaLimpa}".`;
+      } else if (modoFavoritos) {
+        vazio.textContent = 'Nenhum exemplo favoritado ainda. Clique na estrela em qualquer card para adicioná-lo aos favoritos.';
+      } else {
+        vazio.textContent = 'Nenhum exemplo disponível nesta categoria.';
+      }
+      containerCards.appendChild(vazio);
+      return;
+    }
 
     for (const ex of filtrados) {
       const card = document.createElement('div');
       card.className = 'modal-exemplo-card';
+      const ehFavorito = favoritos.has(ex.id);
 
       let tabelaHtml = '';
       if (ex.tabela) {
@@ -968,7 +1522,15 @@ export function abrirModalExemplos(estado, aoFinalizar) {
 
       card.innerHTML = `
         <div class="modal-exemplo-card-topo">
-          <span class="modal-exemplo-badge">${ex.badge || 'Circuito'}</span>
+          <div class="modal-exemplo-card-cabecalho">
+            <span class="modal-exemplo-badge">${ex.badge || 'Circuito'}</span>
+            <button type="button" class="modal-exemplo-btn-favorito ${ehFavorito ? 'ativo' : ''}"
+                    title="${ehFavorito ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}"
+                    aria-label="${ehFavorito ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}"
+                    aria-pressed="${ehFavorito}">
+              ${iconeEstrelaSvg(ehFavorito)}
+            </button>
+          </div>
           <h3 class="modal-exemplo-card-titulo">${ex.titulo}</h3>
         </div>
         <p class="modal-exemplo-card-desc">${ex.descricao}</p>
@@ -980,6 +1542,18 @@ export function abrirModalExemplos(estado, aoFinalizar) {
           </button>
         </div>
       `;
+
+      const btnFavCard = card.querySelector('.modal-exemplo-btn-favorito');
+      btnFavCard.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (favoritos.has(ex.id)) {
+          favoritos.delete(ex.id);
+        } else {
+          favoritos.add(ex.id);
+        }
+        salvarFavoritosExemplos(favoritos);
+        renderizarCards();
+      });
 
       const btnCarregar = card.querySelector('.btn-carregar-exemplo');
       btnCarregar.addEventListener('click', () => {
@@ -1002,32 +1576,95 @@ export function abrirModalExemplos(estado, aoFinalizar) {
     }
   }
 
-  function atualizarAbas() {
+  function atualizarAbas(rolarParaAtiva = false) {
     abasNav.innerHTML = '';
+    const emBusca = termoBusca.trim().length > 0;
+    let botaoAtivo = null;
+
     for (const cat of CATEGORIAS_EXEMPLOS) {
+      const ativa = !modoFavoritos && !emBusca && cat.id === categoriaAtiva;
       const btnAba = document.createElement('button');
       btnAba.type = 'button';
-      btnAba.className = 'modal-exemplos-aba' + (cat.id === categoriaAtiva ? ' ativa' : '');
+      btnAba.className = 'modal-exemplos-aba' + (ativa ? ' ativa' : '');
       btnAba.innerHTML = `<span class="aba-icone">${cat.icone}</span> <span>${cat.rotulo}</span>`;
       btnAba.addEventListener('click', () => {
         categoriaAtiva = cat.id;
-        atualizarAbas();
+        modoFavoritos = false;
+        termoBusca = '';
+        inputBusca.value = '';
+        atualizarBotaoFavoritosTopo();
+        atualizarAbas(true);
         renderizarCards();
       });
+      if (ativa) botaoAtivo = btnAba;
       abasNav.appendChild(btnAba);
+    }
+
+    atualizarSetas();
+    if (rolarParaAtiva && botaoAtivo) {
+      requestAnimationFrame(() => {
+        botaoAtivo.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      });
     }
   }
 
-  atualizarAbas();
+  btnSetaEsq.addEventListener('click', () => {
+    const indice = CATEGORIAS_EXEMPLOS.findIndex((c) => c.id === categoriaAtiva);
+    if (indice > 0) {
+      categoriaAtiva = CATEGORIAS_EXEMPLOS[indice - 1].id;
+      modoFavoritos = false;
+      termoBusca = '';
+      inputBusca.value = '';
+      atualizarBotaoFavoritosTopo();
+      atualizarAbas(true);
+      renderizarCards();
+    }
+  });
+
+  btnSetaDir.addEventListener('click', () => {
+    const indice = CATEGORIAS_EXEMPLOS.findIndex((c) => c.id === categoriaAtiva);
+    if (indice >= 0 && indice < CATEGORIAS_EXEMPLOS.length - 1) {
+      categoriaAtiva = CATEGORIAS_EXEMPLOS[indice + 1].id;
+      modoFavoritos = false;
+      termoBusca = '';
+      inputBusca.value = '';
+      atualizarBotaoFavoritosTopo();
+      atualizarAbas(true);
+      renderizarCards();
+    }
+  });
+
+  inputBusca.addEventListener('input', () => {
+    termoBusca = inputBusca.value;
+    atualizarAbas(false);
+    renderizarCards();
+  });
+
+  btnFavoritosTopo.addEventListener('click', () => {
+    modoFavoritos = !modoFavoritos;
+    if (modoFavoritos && termoBusca) {
+      termoBusca = '';
+      inputBusca.value = '';
+    }
+    atualizarBotaoFavoritosTopo();
+    atualizarAbas(false);
+    renderizarCards();
+  });
+
+  atualizarBotaoFavoritosTopo();
+  atualizarAbas(false);
   renderizarCards();
 
   modal.appendChild(cabecalho);
-  modal.appendChild(abasNav);
+  modal.appendChild(abasWrap);
   modal.appendChild(containerCards);
   overlay.appendChild(modal);
 
   // Ações de fechamento
-  const fechar = () => overlay.remove();
+  const fechar = () => {
+    overlay.remove();
+    window.removeEventListener('keydown', onKey);
+  };
   cabecalho.querySelector('.modal-exemplos-fechar').addEventListener('click', fechar);
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) fechar();
@@ -1036,7 +1673,6 @@ export function abrirModalExemplos(estado, aoFinalizar) {
   const onKey = (e) => {
     if (e.key === 'Escape') {
       fechar();
-      window.removeEventListener('keydown', onKey);
     }
   };
   window.addEventListener('keydown', onKey);

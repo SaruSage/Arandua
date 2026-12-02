@@ -26,6 +26,22 @@ import { obterDesignPersonalizado } from './designs-componentes.js';
  * - 'composto'    → sub-circuito interno (amp-op, display, CI)
  * - 'barramento'  → conjunto configurável de pinos
  */
+/** Propriedades comuns a todos os flip-flops (modelo 'flipflop': memória Q + disparo por borda). */
+const PROPRIEDADES_FLIPFLOP = {
+  borda: {
+    tipo: 'select',
+    valor: 'Subida',
+    opcoes: ['Subida', 'Descida'],
+    rotulo: 'Disparo do clock (borda)',
+  },
+  qInicial: {
+    tipo: 'select',
+    valor: '0',
+    opcoes: ['0', '1'],
+    rotulo: 'Estado inicial de Q',
+  },
+};
+
 export const CATALOGO = {
   /* ===== PASSIVOS LINEARES ===== */
 
@@ -360,7 +376,7 @@ export const CATALOGO = {
       { id: 'p2', x: 20, y: 0, nome: 'B' },
     ],
     propriedades: {
-      amplitude: { tipo: 'numero', valor: 12, min: 0.1, max: 220, step: 0.1, unidade: 'V', rotulo: 'Amplitude' },
+      amplitude: { tipo: 'numero', valor: 12, min: 0.1, max: 500, step: 0.1, unidade: 'V', rotulo: 'Tensão máxima (Vp)' },
       frequencia: { tipo: 'numero', valor: 60, min: 0.1, max: 10000, unidade: 'Hz', rotulo: 'Frequência' },
     },
     dimensoes: { w: 40, h: 30 },
@@ -621,16 +637,100 @@ export const CATALOGO = {
     dimensoes: { w: 60, h: 56 },
     montagem: 'CI_GENERICO',
   },
+
+  /* ===== FLIP-FLOPS (LÓGICA SEQUENCIAL) ===== */
+
+  FF_D: {
+    rotulo: 'Flip-Flop D',
+    categoria: 'Flip-Flops',
+    modelo: 'flipflop',
+    pinos: [
+      { id: 'd', x: -32, y: -22, nome: 'D' },
+      { id: 'clk', x: -32, y: 0, nome: 'CLK' },
+      { id: 'q', x: 32, y: -22, nome: 'Q' },
+      { id: 'qn', x: 32, y: 22, nome: '/Q' },
+      { id: 'set', x: 0, y: -42, nome: 'SET' },
+      { id: 'rst', x: 0, y: 42, nome: 'RST' },
+    ],
+    propriedades: { ...PROPRIEDADES_FLIPFLOP },
+    dimensoes: { w: 64, h: 84 },
+    montagem: 'FF_D',
+  },
+
+  FF_T: {
+    rotulo: 'Flip-Flop T',
+    categoria: 'Flip-Flops',
+    modelo: 'flipflop',
+    pinos: [
+      { id: 't', x: -32, y: -22, nome: 'T' },
+      { id: 'clk', x: -32, y: 0, nome: 'CLK' },
+      { id: 'q', x: 32, y: -22, nome: 'Q' },
+      { id: 'qn', x: 32, y: 22, nome: '/Q' },
+      { id: 'set', x: 0, y: -42, nome: 'SET' },
+      { id: 'rst', x: 0, y: 42, nome: 'RST' },
+    ],
+    propriedades: { ...PROPRIEDADES_FLIPFLOP },
+    dimensoes: { w: 64, h: 84 },
+    montagem: 'FF_T',
+  },
+
+  FF_JK: {
+    rotulo: 'Flip-Flop JK',
+    categoria: 'Flip-Flops',
+    modelo: 'flipflop',
+    pinos: [
+      { id: 'j', x: -32, y: -22, nome: 'J' },
+      { id: 'clk', x: -32, y: 0, nome: 'CLK' },
+      { id: 'k', x: -32, y: 22, nome: 'K' },
+      { id: 'q', x: 32, y: -22, nome: 'Q' },
+      { id: 'qn', x: 32, y: 22, nome: '/Q' },
+      { id: 'set', x: 0, y: -42, nome: 'SET' },
+      { id: 'rst', x: 0, y: 42, nome: 'RST' },
+    ],
+    propriedades: { ...PROPRIEDADES_FLIPFLOP },
+    dimensoes: { w: 64, h: 84 },
+    montagem: 'FF_JK',
+  },
+
+  FF_SR: {
+    rotulo: 'Flip-Flop SR',
+    categoria: 'Flip-Flops',
+    modelo: 'flipflop',
+    pinos: [
+      { id: 's', x: -32, y: -22, nome: 'S' },
+      { id: 'clk', x: -32, y: 0, nome: 'CLK' },
+      { id: 'r', x: -32, y: 22, nome: 'R' },
+      { id: 'q', x: 32, y: -22, nome: 'Q' },
+      { id: 'qn', x: 32, y: 22, nome: '/Q' },
+    ],
+    propriedades: { ...PROPRIEDADES_FLIPFLOP },
+    dimensoes: { w: 64, h: 84 },
+    montagem: 'FF_SR',
+  },
+
+  /* ===== INSTRUMENTOS ===== */
+
+  MEDIDOR: {
+    rotulo: 'Medidor',
+    categoria: 'Instrumentos',
+    modelo: 'medidor',
+    pinos: [],
+    propriedades: {},
+    dimensoes: { w: 144, h: 110 },
+    semMontagem: true,
+  },
 };
 
 /** Lista de categorias na ordem de exibição. */
 export const CATEGORIAS = [
   'Fontes',
+  'Instrumentos',
   'Passivos',
   'Conexões',
   'Sensores',
   'Semicondutores',
   'Lógica',
+  'Flip-Flops',
   'Compostos',
 ];
 
@@ -777,12 +877,24 @@ export function criarInstancia(tipo, x = 0, y = 0) {
     propriedades[chave] = spec.valor;
   }
 
+  const dimensoes = obterDimensoesComponente(tipo, propriedades);
+  if (tipo === 'MEDIDOR') {
+    propriedades.pontaPreta = {
+      x: Math.round(x + dimensoes.w * 0.26),
+      y: Math.round(y + dimensoes.h + 44),
+    };
+    propriedades.pontaVermelha = {
+      x: Math.round(x + dimensoes.w * 0.74),
+      y: Math.round(y + dimensoes.h + 44),
+    };
+  }
+
   return {
     id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     tipo,
     x,
     y,
-    dimensoes: obterDimensoesComponente(tipo, propriedades),
+    dimensoes,
     rotacao: 0,
     propriedades,
     pinos: obterPinosComponente(tipo, propriedades),

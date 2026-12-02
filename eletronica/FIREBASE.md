@@ -343,3 +343,13 @@ JSON continuam disponíveis no menu.
 [Authentication](https://firebase.google.com/docs/auth/web/start),
 [login com Google](https://firebase.google.com/docs/auth/web/google-signin) e
 [regras do Firestore](https://firebase.google.com/docs/firestore/security/get-started).
+
+## Assistente de IA (Firebase AI Logic)
+
+O botão **Assistente IA** do simulador usa o **Firebase AI Logic** (`firebase-ai.js` no SDK `13.4.0`) com `GoogleAIBackend` para permitir que cada usuário tire dúvidas sobre o circuito sem expor chaves secretas de API no frontend.
+
+Para ativá-lo no projeto `arandua-eb9ef`:
+
+1. No [Console do Firebase](https://console.firebase.google.com/), abra o projeto `arandua-eb9ef`.
+2. No menu lateral, entre em **AI Logic** (ou **Build → AI Logic**).
+3. Clique em **Get started** e ative o provedor **Gemini Developer API** (recomendado ativar também **Firebase App Check** em produção para proteger sua cota contra uso fora do domínio autorizado).

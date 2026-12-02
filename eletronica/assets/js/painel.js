@@ -212,6 +212,192 @@ function criarCampo(chave, spec, comp, aoMudar, circuito) {
   return campo;
 }
 
+/** Formata período T = 1/f em unidade legível. */
+function formatarPeriodo(freq) {
+  if (!Number.isFinite(freq) || freq <= 0) return '—';
+  const T = 1 / freq;
+  if (T < 1e-3) return `${(T * 1e6).toFixed(1)} µs`;
+  if (T < 1) return `${(T * 1e3).toFixed(2)} ms`;
+  return `${T.toFixed(2)} s`;
+}
+
+/** Cria a seção didática de configuração da Fonte AC (Tensão Máxima / Pico e Tensão Efetiva / RMS). */
+function criarSecaoFonteAC(comp, aoMudar, circuito) {
+  const secao = document.createElement('div');
+  secao.className = 'painel-secao popup-secao painel-secao--primeira ac-config';
+
+  const titulo = document.createElement('h4');
+  titulo.textContent = 'Configuração AC (Senoidal)';
+  secao.appendChild(titulo);
+
+  const obterPico = () => {
+    const v = Number(comp.propriedades?.amplitude);
+    return Number.isFinite(v) && v > 0 ? v : 12;
+  };
+  const obterFreq = () => {
+    const f = Number(comp.propriedades?.frequencia);
+    return Number.isFinite(f) && f > 0 ? f : 60;
+  };
+
+  // Campo: Tensão máxima (Vp / pico)
+  const campoPico = document.createElement('div');
+  campoPico.className = 'painel-campo';
+  const labelPico = document.createElement('label');
+  labelPico.htmlFor = 'prop-ac-pico';
+  labelPico.textContent = 'Tensão máxima (Vp / pico)';
+  campoPico.appendChild(labelPico);
+
+  const linhaPico = document.createElement('div');
+  linhaPico.className = 'painel-campo-linha';
+  const inputPico = document.createElement('input');
+  inputPico.id = 'prop-ac-pico';
+  inputPico.type = 'number';
+  inputPico.min = 0.1;
+  inputPico.max = 500;
+  inputPico.step = 0.1;
+  inputPico.value = Number(obterPico().toFixed(2));
+  linhaPico.appendChild(inputPico);
+  const hintPico = document.createElement('span');
+  hintPico.className = 'painel-campo-hint';
+  linhaPico.appendChild(hintPico);
+  campoPico.appendChild(linhaPico);
+  secao.appendChild(campoPico);
+
+  // Campo: Tensão efetiva (Vef / RMS)
+  const campoRms = document.createElement('div');
+  campoRms.className = 'painel-campo';
+  const labelRms = document.createElement('label');
+  labelRms.htmlFor = 'prop-ac-rms';
+  labelRms.textContent = 'Tensão efetiva (Vef / RMS)';
+  campoRms.appendChild(labelRms);
+
+  const linhaRms = document.createElement('div');
+  linhaRms.className = 'painel-campo-linha';
+  const inputRms = document.createElement('input');
+  inputRms.id = 'prop-ac-rms';
+  inputRms.type = 'number';
+  inputRms.min = 0.1;
+  inputRms.max = 353.55;
+  inputRms.step = 0.1;
+  inputRms.value = Number((obterPico() / Math.SQRT2).toFixed(2));
+  linhaRms.appendChild(inputRms);
+  const hintRms = document.createElement('span');
+  hintRms.className = 'painel-campo-hint';
+  linhaRms.appendChild(hintRms);
+  campoRms.appendChild(linhaRms);
+  secao.appendChild(campoRms);
+
+  // Campo: Frequência (Hz)
+  const campoFreq = document.createElement('div');
+  campoFreq.className = 'painel-campo';
+  const labelFreq = document.createElement('label');
+  labelFreq.htmlFor = 'prop-ac-freq';
+  labelFreq.textContent = 'Frequência';
+  campoFreq.appendChild(labelFreq);
+
+  const linhaFreq = document.createElement('div');
+  linhaFreq.className = 'painel-campo-linha';
+  const inputFreq = document.createElement('input');
+  inputFreq.id = 'prop-ac-freq';
+  inputFreq.type = 'number';
+  inputFreq.min = 0.1;
+  inputFreq.max = 10000;
+  inputFreq.step = 0.1;
+  inputFreq.value = obterFreq();
+  linhaFreq.appendChild(inputFreq);
+  const hintFreq = document.createElement('span');
+  hintFreq.className = 'painel-campo-hint';
+  linhaFreq.appendChild(hintFreq);
+  campoFreq.appendChild(linhaFreq);
+  secao.appendChild(campoFreq);
+
+  // Atalhos comuns de tensão efetiva (RMS)
+  const atalhos = document.createElement('div');
+  atalhos.className = 'ac-atalhos';
+  for (const preset of [
+    { rotulo: '12 Vef', rms: 12 },
+    { rotulo: '127 Vef', rms: 127 },
+    { rotulo: '220 Vef', rms: 220 },
+  ]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ac-atalho-btn';
+    btn.textContent = preset.rotulo;
+    btn.title = `Definir ${preset.rms} V efetivos (${(preset.rms * Math.SQRT2).toFixed(1)} V de pico)`;
+    btn.addEventListener('click', () => {
+      const novoPico = Number((preset.rms * Math.SQRT2).toFixed(2));
+      comp.propriedades.amplitude = novoPico;
+      inputPico.value = novoPico;
+      inputRms.value = preset.rms;
+      atualizarResumo();
+      registrar(circuito, 'propriedade', true);
+      aoMudar();
+    });
+    atalhos.appendChild(btn);
+  }
+  secao.appendChild(atalhos);
+
+  // Resumo técnico + explicação didática
+  const resumo = document.createElement('div');
+  resumo.className = 'ac-resumo';
+  secao.appendChild(resumo);
+
+  const dica = document.createElement('div');
+  dica.className = 'popup-descricao ac-dica';
+  dica.innerHTML =
+    '<strong>Máxima (Vp):</strong> maior valor no pico da senoide (+Vp a −Vp).<br>'
+    + '<strong>Efetiva (RMS):</strong> equivalente em DC (Vef = Vp ÷ √2), como a tensão nominal de tomadas.';
+  secao.appendChild(dica);
+
+  function atualizarResumo() {
+    const vp = obterPico();
+    const vrms = vp / Math.SQRT2;
+    const vpp = vp * 2;
+    const freq = obterFreq();
+    hintPico.textContent = `${vp.toFixed(1)} Vp`;
+    hintRms.textContent = `${vrms.toFixed(1)} Vef`;
+    hintFreq.textContent = `${freq} Hz`;
+    resumo.innerHTML = `
+      <div><span>Faixa:</span> <strong>+${vp.toFixed(1)} V / −${vp.toFixed(1)} V</strong></div>
+      <div><span>Pico a pico (Vpp):</span> <strong>${vpp.toFixed(1)} V</strong></div>
+      <div><span>Período (T):</span> <strong>${formatarPeriodo(freq)}</strong></div>
+    `;
+  }
+
+  inputPico.addEventListener('input', () => {
+    const vp = parseFloat(inputPico.value);
+    if (!Number.isFinite(vp) || vp <= 0) return;
+    comp.propriedades.amplitude = vp;
+    inputRms.value = Number((vp / Math.SQRT2).toFixed(2));
+    atualizarResumo();
+    registrar(circuito, 'propriedade');
+    aoMudar();
+  });
+
+  inputRms.addEventListener('input', () => {
+    const vrms = parseFloat(inputRms.value);
+    if (!Number.isFinite(vrms) || vrms <= 0) return;
+    const vp = Number((vrms * Math.SQRT2).toFixed(2));
+    comp.propriedades.amplitude = vp;
+    inputPico.value = vp;
+    atualizarResumo();
+    registrar(circuito, 'propriedade');
+    aoMudar();
+  });
+
+  inputFreq.addEventListener('input', () => {
+    const f = parseFloat(inputFreq.value);
+    if (!Number.isFinite(f) || f <= 0) return;
+    comp.propriedades.frequencia = f;
+    atualizarResumo();
+    registrar(circuito, 'propriedade');
+    aoMudar();
+  });
+
+  atualizarResumo();
+  return secao;
+}
+
 /** Cria a seção de rotação (linha única: campo + botões ao lado). */
 function criarSecaoRotacao(comp, aoMudar, circuito) {
   const secao = document.createElement('div');
@@ -382,6 +568,9 @@ export function montarPropriedadesComponente(container, comp, estado, aoMudar, a
   }
 
   // Propriedades
+  if (comp.tipo === 'FONTE_AC') {
+    secoes.push(criarSecaoFonteAC(comp, aoMudar, estado.circuito));
+  } else {
   let props = Object.entries(def.propriedades || {});
   if (comp.tipo === 'LED' || comp.tipo === 'NO') {
     props = props.filter(([chave]) => chave !== 'cor');
@@ -445,6 +634,7 @@ export function montarPropriedadesComponente(container, comp, estado, aoMudar, a
     }
 
     secoes.push(secaoProps);
+  }
   }
 
   // Rotação (o nó é um ponto: girar não muda nada)
@@ -1012,6 +1202,9 @@ export function renderizarPainel(container, estado, aoMudar, aoVerMontagem) {
   }
 
   // Propriedades
+  if (comp.tipo === 'FONTE_AC') {
+    secoes.push(criarSecaoFonteAC(comp, aoMudar, estado.circuito));
+  } else {
   let props = Object.entries(def.propriedades || {});
   if (comp.tipo === 'LED' || comp.tipo === 'NO') {
     props = props.filter(([chave]) => chave !== 'cor');
@@ -1054,6 +1247,7 @@ export function renderizarPainel(container, estado, aoMudar, aoVerMontagem) {
     }
 
     secoes.push(secaoProps);
+  }
   }
 
   // Rotação (o nó é um ponto: girar não muda nada)

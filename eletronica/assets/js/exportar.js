@@ -8,6 +8,7 @@
 import { CATALOGO, obterDimensoesComponente } from './catalogo.js';
 import { desenharComponente } from './simbolos.js';
 import { desenharGrupos } from './grupos.js';
+import { desenharCabosMedidores } from './medidor.js';
 
 const MARGEM = 40;
 const ESCALA_EXPORT = 2; // 2× para nitidez em telas retina
@@ -26,6 +27,16 @@ function calcularBounds(circuito) {
     minY = Math.min(minY, comp.y);
     maxX = Math.max(maxX, comp.x + dim.w);
     maxY = Math.max(maxY, comp.y + dim.h);
+    if (comp.tipo === 'MEDIDOR') {
+      for (const ponta of [comp.propriedades?.pontaPreta, comp.propriedades?.pontaVermelha]) {
+        if (ponta && Number.isFinite(ponta.x) && Number.isFinite(ponta.y)) {
+          minX = Math.min(minX, ponta.x - 10);
+          minY = Math.min(minY, ponta.y - 10);
+          maxX = Math.max(maxX, ponta.x + 10);
+          maxY = Math.max(maxY, ponta.y + 10);
+        }
+      }
+    }
   }
 
   // Inclui grupos (podem se estender além dos componentes)
@@ -117,6 +128,8 @@ export function renderizarParaCanvas(circuito) {
       coresConexao: coresPorComponente.get(comp.id),
     });
   }
+
+  desenharCabosMedidores(ctx, circuito, view, null, false);
 
   ctx.restore();
 

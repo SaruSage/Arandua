@@ -1,7 +1,7 @@
 import { firebaseConfig } from './firebase-config.js';
 import { validarDesignPersonalizado } from './designs-componentes.js';
 
-const SDK = 'https://www.gstatic.com/firebasejs/11.10.0';
+const SDK = 'https://www.gstatic.com/firebasejs/13.4.0';
 const TAMANHO_MAXIMO = 800000;
 let servico = null;
 let inicializacao = null;
@@ -31,7 +31,28 @@ export async function iniciarNuvem() {
         import(`${SDK}/firebase-firestore.js`),
       ]);
       const instancia = app.initializeApp(firebaseConfig);
-      servico = { auth, db, autenticacao: auth.getAuth(instancia), banco: db.getFirestore(instancia) };
+      if (firebaseConfig.appCheckSiteKey) {
+        try {
+          if (typeof window !== 'undefined'
+            && ['localhost', '127.0.0.1'].includes(window.location?.hostname)) {
+            self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+          }
+          const appCheckMod = await import(`${SDK}/firebase-app-check.js`);
+          appCheckMod.initializeAppCheck(instancia, {
+            provider: new appCheckMod.ReCaptchaEnterpriseProvider(firebaseConfig.appCheckSiteKey),
+            isTokenAutoRefreshEnabled: true,
+          });
+        } catch (erroAppCheck) {
+          console.warn('Não foi possível inicializar Firebase App Check:', erroAppCheck);
+        }
+      }
+      servico = {
+        instancia,
+        auth,
+        db,
+        autenticacao: auth.getAuth(instancia),
+        banco: db.getFirestore(instancia),
+      };
       return servico;
     })().catch((erro) => {
       inicializacao = null;
@@ -45,6 +66,12 @@ async function obterServico() {
   const atual = await iniciarNuvem();
   if (!atual) throw new Error('O Firebase ainda não foi configurado.');
   return atual;
+}
+
+export async function obterModuloFirebaseAI() {
+  const s = await obterServico();
+  const aiMod = await import(`${SDK}/firebase-ai.js`);
+  return { instancia: s.instancia, aiMod };
 }
 
 export async function observarAutenticacao(callback) {

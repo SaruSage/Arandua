@@ -351,6 +351,8 @@ test('todas as portas padrão respeitam suas tabelas-verdade', () => {
 
 test('todos os circuitos de exemplo correspondem à tabela-verdade', () => {
   for (const exemplo of EXEMPLOS_CIRCUITOS) {
+    // Circuitos de fontes AC ('comuns') e sequenciais ('flipflops') não têm tabela-verdade combinacional estática
+    if (exemplo.categoria === 'comuns' || exemplo.categoria === 'flipflops') continue;
     const chaves = exemplo.componentes
       .filter((componente) => componente.tipo === 'CHAVE')
       .map((componente) => componente.ref);
