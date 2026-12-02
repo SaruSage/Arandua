@@ -6,7 +6,9 @@ import { adicionarComponente, componenteEm, criarCircuito } from '../assets/js/c
 import { configurarFios, desenharFios } from '../assets/js/fios.js';
 import { boundsDosFilhos, caixaNomeGrupo, configurarGrupos, noNome } from '../assets/js/grupos.js';
 import { desfazer, inicializar, refazer } from '../assets/js/historico.js';
+import { executarTrazerAoProjeto } from '../assets/js/montagem.js';
 import { reconstruir, serializar } from '../assets/js/persistencia.js';
+import { simular } from '../assets/js/solver.js';
 import { configurarInteracao } from '../assets/js/selecao.js';
 import {
   definirProgressoEstiloRealista,
@@ -289,4 +291,41 @@ test('somente o fio selecionado usa traços animados', async () => {
   desenharFios(ctx, circuito, view, 'f', null);
   assert.deepEqual(tracos, [[8, 6], [8, 6]]);
   assert.notEqual(ctx.lineDashOffset, primeiraFase);
+});
+
+test('montagem do DISPLAY_7SEG cria os 21 componentes sem falhar nos modos técnico e realista', () => {
+  const progressoAnterior = obterProgressoEstiloRealista();
+  try {
+    for (const progresso of [0, 1]) {
+      definirProgressoEstiloRealista(progresso);
+      for (const tipoComum of ['cátodo comum', 'ânodo comum']) {
+        for (const modo of ['industrial', 'didatica']) {
+          const circuito = criarCircuito();
+          const display = adicionarComponente(circuito, 'DISPLAY_7SEG', 300, 300);
+          display.propriedades.tipo = tipoComum;
+          inicializar(circuito);
+
+          let finalizou = false;
+          const ok = executarTrazerAoProjeto(
+            display,
+            modo,
+            { circuito, selecionados: [] },
+            () => { finalizou = true; },
+            () => {}
+          );
+
+          assert.equal(ok, true, `progresso=${progresso}, tipo=${tipoComum}, modo=${modo}`);
+          assert.equal(finalizou, true, `aoFinalizar deveria ser chamado (${tipoComum}/${modo})`);
+          assert.equal(circuito.componentes.length, 21);
+          assert.equal(circuito.componentes.filter((c) => c.tipo === 'LED').length, 7);
+          assert.equal(circuito.componentes.filter((c) => c.tipo === 'RESISTOR').length, 7);
+          assert.equal(circuito.componentes.filter((c) => c.tipo === 'NO').length, 7);
+          assert.equal(circuito.fios.length, 20);
+          assert.equal(simular(circuito).convergiu, true);
+        }
+      }
+    }
+  } finally {
+    definirProgressoEstiloRealista(progressoAnterior);
+  }
 });

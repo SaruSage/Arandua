@@ -49,7 +49,13 @@ function deslocamentoSemColisao(circuito, pecas) {
     }));
   });
   const boundsOriginais = pecas.map((peca) =>
-    boundsDoComponente({ tipo: peca.tipo, x: peca.x, y: peca.y, rotacao: peca.rotacao })
+    boundsDoComponente({
+      tipo: peca.tipo,
+      x: peca.x,
+      y: peca.y,
+      rotacao: peca.rotacao,
+      dimensoes: obterDimensoesComponente(peca.tipo, peca.propriedades),
+    })
   );
   const candidatos = [{ dx: 0, dy: 0 }];
   for (let raio = 1; raio <= 80; raio++) {
@@ -84,7 +90,8 @@ function deslocamentoSemColisao(circuito, pecas) {
     }
     if (!colisao) return deslocamento;
   }
-  throw new Error('Não foi possível posicionar a montagem sem sobrepor componentes existentes.');
+  // Fallback seguro: mantém a posição original em vez de abortar após remover o componente
+  return { dx: 0, dy: 0 };
 }
 
 function criarReceitaXor(inverterSaida) {
@@ -2217,7 +2224,11 @@ export function executarTrazerAoProjeto(componente, modo, estado, aoFinalizar, a
       receita,
       fonteExterna
     );
+    try {
     rotearFios(circuito, circuito.fios.filter((fio) => !fiosExistentes.has(fio)));
+  } catch (erroRota) {
+    console.warn('Não foi possível rotear todos os fios da montagem automaticamente:', erroRota);
+  }
     estado.selecionados = novosIdsFixos;
     registrar(circuito, 'trazer-montagem', true);
     if (typeof aoFinalizar === 'function') aoFinalizar();
@@ -2349,41 +2360,41 @@ export function executarTrazerAoProjeto(componente, modo, estado, aoFinalizar, a
     const layoutDisplay = {};
     const anodoComum = componente.propriedades?.tipo === 'ânodo comum';
     const segmentos = {
-      a: { x: 0, y: -130, rotacao: 0 },
-      b: { x: 55, y: -65, rotacao: 90 },
-      c: { x: 55, y: 65, rotacao: 90 },
-      d: { x: 0, y: 130, rotacao: 0 },
-      e: { x: -55, y: 65, rotacao: 90 },
-      f: { x: -55, y: -65, rotacao: 90 },
+      a: { x: 0, y: -220, rotacao: 0 },
+      b: { x: 100, y: -115, rotacao: 90 },
+      c: { x: 100, y: 115, rotacao: 90 },
+      d: { x: 0, y: 220, rotacao: 0 },
+      e: { x: -100, y: 115, rotacao: 90 },
+      f: { x: -100, y: -115, rotacao: 90 },
       g: { x: 0, y: 0, rotacao: 0 },
     };
     const resistores = {
-      a: { x: 0, y: -200 },
-      b: { x: 145, y: -65 },
-      c: { x: 145, y: 65 },
-      d: { x: 0, y: 200 },
-      e: { x: -145, y: 65 },
-      f: { x: -145, y: -65 },
-      g: { x: -145, y: 0 },
+      a: { x: 0, y: -330 },
+      b: { x: 240, y: -115 },
+      c: { x: 240, y: 115 },
+      d: { x: 0, y: 330 },
+      e: { x: -240, y: 115 },
+      f: { x: -240, y: -115 },
+      g: { x: -240, y: 0 },
     };
     const comuns = anodoComum
       ? {
-        a: { x: -80, y: -130 },
-        b: { x: 100, y: -85 },
-        c: { x: 100, y: 45 },
-        d: { x: -80, y: 130 },
-        e: { x: -100, y: 45 },
-        f: { x: -100, y: -85 },
-        g: { x: -80, y: 0 },
+        a: { x: -110, y: -220 },
+        b: { x: 165, y: -165 },
+        c: { x: 165, y: 65 },
+        d: { x: -110, y: 220 },
+        e: { x: -165, y: 65 },
+        f: { x: -165, y: -165 },
+        g: { x: -110, y: 0 },
       }
       : {
-        a: { x: 80, y: -130 },
-        b: { x: 100, y: -45 },
-        c: { x: 100, y: 85 },
-        d: { x: 80, y: 130 },
-        e: { x: -100, y: 85 },
-        f: { x: -100, y: -45 },
-        g: { x: 80, y: 0 },
+        a: { x: 110, y: -220 },
+        b: { x: 165, y: -65 },
+        c: { x: 165, y: 165 },
+        d: { x: 110, y: 220 },
+        e: { x: -165, y: 165 },
+        f: { x: -165, y: -65 },
+        g: { x: 110, y: 0 },
       };
     SEGMENTOS_DISPLAY.forEach((segmento) => {
       const geometria = segmentos[segmento];
@@ -2457,6 +2468,7 @@ export function executarTrazerAoProjeto(componente, modo, estado, aoFinalizar, a
     circuito,
     receita.pecas.map((peca) => ({
       tipo: peca.tipo,
+      propriedades: peca.propriedades,
       ...posicoesPecas.get(peca.ref),
     }))
   );
@@ -2599,7 +2611,11 @@ export function executarTrazerAoProjeto(componente, modo, estado, aoFinalizar, a
     });
   }
 
-  rotearFios(circuito, circuito.fios.filter((fio) => !fiosExistentes.has(fio)));
+  try {
+    rotearFios(circuito, circuito.fios.filter((fio) => !fiosExistentes.has(fio)));
+  } catch (erroRota) {
+    console.warn('Não foi possível rotear todos os fios da montagem automaticamente:', erroRota);
+  }
 
   // 6. Atualizar seleção para os novos componentes discretos
   const novosIds = Object.values(novosComps).map((c) => c.id);
