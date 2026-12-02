@@ -8,6 +8,7 @@ import {
   CATALOGO,
   obterAreaSelecaoPersonalizada,
   obterDimensoesComponente,
+  obterPinosAtivosComponente,
 } from './catalogo.js';
 
 export function criarCircuito() {
@@ -81,7 +82,7 @@ export function componenteEm(circuito, x, y) {
       }
     }
 
-    const pinos = c.pinos || CATALOGO[c.tipo]?.pinos || [];
+    const pinos = obterPinosAtivosComponente(c);
     for (const pino of pinos) {
       const pinoX = cx + pino.x * Math.cos(rad) - pino.y * Math.sin(rad);
       const pinoY = cy + pino.x * Math.sin(rad) + pino.y * Math.cos(rad);

@@ -9,7 +9,11 @@
  * - Setas dos transistores: simétricas, na direção da linha
  */
 
-import { CATALOGO, obterDimensoesComponente } from './catalogo.js';
+import {
+  CATALOGO,
+  obterDimensoesComponente,
+  obterPinosAtivosComponente,
+} from './catalogo.js';
 import {
   desenharDesignPersonalizado,
   obterDesignPersonalizado,
@@ -384,16 +388,19 @@ export function formatarResistencia(ohms) {
 
 export function desenharRESISTOR(ctx, comp, x, y, w, h) {
   preparar(ctx);
-  const corpoW = w * 0.55;
-  const corpoH = h * 0.42;
+  const corpoW = CATALOGO.RESISTOR.dimensoes.w * 0.55;
+  const corpoH = CATALOGO.RESISTOR.dimensoes.h * 0.42;
   const cx = x + w / 2;
   const cy = y + h / 2;
+  const pinos = obterPinosAtivosComponente(comp);
+  const pino1 = pinos.find((pino) => pino.id === 'p1');
+  const pino2 = pinos.find((pino) => pino.id === 'p2');
 
   ctx.beginPath();
-  ctx.moveTo(x, cy);
+  ctx.moveTo(cx + (pino1?.x ?? -w / 2), cy + (pino1?.y ?? 0));
   ctx.lineTo(cx - corpoW / 2, cy);
   ctx.moveTo(cx + corpoW / 2, cy);
-  ctx.lineTo(x + w, cy);
+  ctx.lineTo(cx + (pino2?.x ?? w / 2), cy + (pino2?.y ?? 0));
   ctx.stroke();
 
   ctx.beginPath();
@@ -1787,7 +1794,7 @@ function desenharPinosDoComponente(ctx, comp, dim, contextoVisual = {}) {
   const centroX = dim.w / 2;
   const centroY = dim.h / 2;
 
-  const pinosBase = comp.pinos || CATALOGO[comp.tipo]?.pinos || [];
+  const pinosBase = obterPinosAtivosComponente(comp);
   const estiloRealista = ARTES_REALISTAS[comp.tipo] && obterProgressoEstiloRealista() > 0;
   const estiloAlternativo = !estiloRealista
     && comp.tipo === 'LED'
@@ -1973,10 +1980,13 @@ export function desenharComponente(ctx, comp, telaX, telaY, escala, contextoVisu
  * Aceita tanto o id do pino (string) quanto o próprio objeto pino.
  */
 export function posicaoPino(comp, pinoOuId) {
-  const pinos = comp.pinos || CATALOGO[comp.tipo]?.pinos || [];
+  const pinos = obterPinosAtivosComponente(comp);
   let pino = (typeof pinoOuId === 'object' && pinoOuId !== null)
     ? pinoOuId
     : pinos.find((p) => p.id === pinoOuId);
+  if (comp.tipo === 'RESISTOR' && obterProgressoEstiloRealista() === 0) {
+    pino = pinos.find((item) => item.id === pino?.id) || pino;
+  }
   if (!pino) return null;
 
   if (comp.tipo === 'LED'

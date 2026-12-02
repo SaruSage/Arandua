@@ -748,6 +748,13 @@ export function obterPinosComponente(tipo, propriedades = {}) {
   });
 }
 
+export function obterPinosAtivosComponente(comp) {
+  if (comp.tipo === 'RESISTOR' && obterProgressoEstiloRealista() === 0) {
+    return CATALOGO.RESISTOR.pinos;
+  }
+  return comp.pinos || CATALOGO[comp.tipo]?.pinos || [];
+}
+
 export function obterAreaSelecaoPersonalizada(tipo) {
   const area = obterDesignPersonalizado(tipo)?.areaSelecao;
   return area ? { ...area } : null;
